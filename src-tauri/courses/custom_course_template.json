@@ -1,0 +1,193 @@
+{
+  "id": "custom_it_from_pt",
+  "title_pt": "Italiano (Comunidade)",
+  "title_en": "Italian (Community)",
+  "description_pt": "Curso personalizado importado localmente com saudações e expressões essenciais.",
+  "description_en": "Locally imported custom course with essential greetings and everyday phrases.",
+  "from_lang": "pt",
+  "target_lang": "it",
+  "tts_lang": "it",
+  "asr_lang": "it",
+  "flag": "it",
+  "accent_color": "#059669",
+  "cefr_range": "A1",
+  "units": [
+    {
+      "id": "it_u1",
+      "number": 1,
+      "title_pt": "Ciao Italia!",
+      "title_en": "Ciao Italia!",
+      "subtitle_pt": "Primeiras saudações, apresentações e café da manhã.",
+      "subtitle_en": "First greetings, introductions, and morning coffee.",
+      "theme_color": "#059669",
+      "chest_id": "it_u1_chest",
+      "story": null,
+      "guidebook": {
+        "overview_pt": "Aprenda a cumprimentar, agradecer e pedir um café com naturalidade em italiano.",
+        "overview_en": "Learn how to greet people, say thank you, and order a coffee naturally in Italian.",
+        "tips": [
+          {
+            "title_pt": "Ciao serve para chegar e se despedir",
+            "title_en": "Ciao works for both hello and goodbye",
+            "body_pt": "Use 'Ciao' em contextos informais tanto ao encontrar quanto ao se despedir de alguém.",
+            "body_en": "Use 'Ciao' in casual settings both when greeting someone and when saying goodbye."
+          }
+        ],
+        "key_phrases": [
+          {
+            "target": "Ciao! Come stai?",
+            "phonetic": "/ˈtʃao ˈkome stai/",
+            "translation_pt": "Oi! Como você está?",
+            "translation_en": "Hi! How are you?"
+          },
+          {
+            "target": "Un caffè, per favore.",
+            "phonetic": "/un kafˈfɛ per faˈvore/",
+            "translation_pt": "Um café, por favor.",
+            "translation_en": "A coffee, please."
+          },
+          {
+            "target": "Grazie mille!",
+            "phonetic": "/ˈɡrattsje ˈmille/",
+            "translation_pt": "Muito obrigado!",
+            "translation_en": "Thank you very much!"
+          }
+        ]
+      },
+      "lessons": [
+        {
+          "id": "it_u1_l1",
+          "title_pt": "Ciao & Grazie",
+          "title_en": "Ciao & Grazie",
+          "kind": "skill",
+          "icon": "wave",
+          "xp_reward": 25,
+          "vocab_items": [
+            {
+              "word": "Ciao",
+              "translation": "Oi / Tchau",
+              "phonetic": "/ˈtʃao/",
+              "example_sentence": "Ciao! Come stai?",
+              "example_translation": "Oi! Como você está?"
+            },
+            {
+              "word": "Grazie",
+              "translation": "Obrigado",
+              "phonetic": "/ˈɡrattsje/",
+              "example_sentence": "Grazie mille!",
+              "example_translation": "Muito obrigado!"
+            },
+            {
+              "word": "Un caffè",
+              "translation": "Um café",
+              "phonetic": "/un kafˈfɛ/",
+              "example_sentence": "Un caffè, per favore.",
+              "example_translation": "Um café, por favor."
+            }
+          ],
+          "exercises": [
+            {
+              "id": "it1_1",
+              "kind": "multiple_choice",
+              "prompt_pt": "Como dizer 'Obrigado' em italiano?",
+              "prompt_en": "How do you say 'Thank you' in Italian?",
+              "audio_text": "Grazie",
+              "options": [
+                {
+                  "text": "Grazie",
+                  "icon": "thanks"
+                },
+                {
+                  "text": "Buongiorno",
+                  "icon": "sun"
+                },
+                {
+                  "text": "Un caffè",
+                  "icon": "coffee"
+                }
+              ],
+              "word_bank": [],
+              "pairs": [],
+              "accepted_answers": [
+                "Grazie"
+              ],
+              "hint_pt": "Começa com 'Gr...'",
+              "hint_en": "Starts with 'Gr...'"
+            },
+            {
+              "id": "it1_2",
+              "kind": "word_bank_translate",
+              "prompt_pt": "Monte a frase: 'Um café, por favor.'",
+              "prompt_en": "Build the phrase: 'A coffee, please.'",
+              "source_text": "Um café, por favor.",
+              "audio_text": "Un caffè, per favore.",
+              "options": [],
+              "word_bank": [
+                "Un",
+                "caffè,",
+                "per",
+                "favore.",
+                "acqua",
+                "ciao"
+              ],
+              "pairs": [],
+              "accepted_answers": [
+                "Un caffè, per favore.",
+                "Un caffe per favore"
+              ]
+            },
+            {
+              "id": "it1_3",
+              "kind": "match_pairs",
+              "prompt_pt": "Combine cada expressão com seu significado",
+              "prompt_en": "Match each expression with its meaning",
+              "options": [],
+              "word_bank": [],
+              "pairs": [
+                {
+                  "left": "Ciao",
+                  "right": "Oi / Tchau"
+                },
+                {
+                  "left": "Grazie",
+                  "right": "Obrigado"
+                },
+                {
+                  "left": "Un caffè",
+                  "right": "Um café"
+                }
+              ],
+              "accepted_answers": []
+            },
+            {
+              "id": "it1_4",
+              "kind": "multiple_choice",
+              "prompt_pt": "Como você se apresenta dizendo 'Eu me chamo Sofia'?",
+              "prompt_en": "How do you say 'My name is Sofia'?",
+              "audio_text": "Mi chiamo Sofia",
+              "options": [
+                {
+                  "text": "Mi chiamo Sofia",
+                  "icon": "id_card"
+                },
+                {
+                  "text": "Buonasera Sofia",
+                  "icon": "moon"
+                },
+                {
+                  "text": "Arrivederci Sofia",
+                  "icon": "wave"
+                }
+              ],
+              "word_bank": [],
+              "pairs": [],
+              "accepted_answers": [
+                "Mi chiamo Sofia"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
