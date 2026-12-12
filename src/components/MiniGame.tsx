@@ -1,22 +1,21 @@
 import { useRef, useState } from "react";
-import { games, gameKinds, letters, playable, verdicts, type GameSession } from "../lib/games";
-import { api } from "../lib/tauri";
+import { games, letters, verdicts, type GameSession } from "../lib/games";
 import { sfx } from "../lib/sfx";
 import { randomShuffle } from "../lib/utils";
-import { useAppStore } from "../store/useAppStore";
-import { ModalShell } from "./MotionPrimitives";
-import { CheckCircleIcon, EmblemIcon, XIcon } from "./icons";
 import { ProgressBar } from "./ui/Primitives";
 
 const primary = "btn-tactile btn-primary px-4 py-3 rounded-xl text-sm font-bold disabled:opacity-50";
 const tile = "tile-tactile p-3 text-sm font-bold break-words min-w-0";
 
-export function MiniGame({ session, onClose }: { session: GameSession; onClose: () => void }) {
-  const { boot, refresh } = useAppStore();
-  const pt = boot?.profile.ui_lang !== "en";
-  const { kind, source } = session;
+export function MiniGame({ session, pt, locked, onResult }: {
+  session: GameSession;
+  pt: boolean;
+  locked: boolean;
+  onResult: (correct: boolean, summary: string) => void;
+}) {
+  const { kind } = session;
   const info = games[kind];
-  const [cards] = useState(() => randomShuffle(playable(session.cards, kind)).slice(0, kind === "memory" ? 6 : 8));
+  const [cards] = useState(() => randomShuffle(session.cards).slice(0, kind === "memory" ? 4 : kind === "letters" ? 2 : 4));
   const [questions] = useState(() => verdicts(cards));
   const [tiles] = useState(() => randomShuffle(cards.flatMap((card, id) =>
     [card.word, card.translation].map((text, side) => ({ text, id, side })))));
@@ -28,17 +27,9 @@ export function MiniGame({ session, onClose }: { session: GameSession; onClose: 
   const [correct, setCorrect] = useState<boolean | null>(null);
   const [hits, setHits] = useState(0);
   const [attempts, setAttempts] = useState(0);
-  const [result, setResult] = useState<number | null>(null);
-  const [error, setError] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [start] = useState(Date.now);
   const lock = useRef(false);
-  if (!boot) return null;
-  const courseId = boot.active_course.id;
   const current = questions[index];
   const done = kind === "memory" ? matched.length : index + Number(correct !== null);
-  const score = Math.round(100 * hits / Math.max(1, attempts));
-  const name = pt ? info.pt : info.en;
   const complete = done === cards.length;
   const answer = (ok: boolean, words: string[]) => {
     if (correct !== null) return;
@@ -68,7 +59,7 @@ export function MiniGame({ session, onClose }: { session: GameSession; onClose: 
       setCorrect(null);
     } else setChosen([...chosen, i]);
   };
-  const next = async () => {
+  const next = () => {
     if (lock.current) return;
     if (!complete) {
       setChosen([]);
@@ -77,38 +68,11 @@ export function MiniGame({ session, onClose }: { session: GameSession; onClose: 
       return;
     }
     lock.current = true;
-    setSaving(true);
-    try {
-      const xp = await api.finishGame(courseId, source, kind, score, missed, Math.min(86400, Math.round((Date.now() - start) / 1000)));
-      setResult(xp);
-      sfx.complete();
-      await refresh();
-    } catch {
-      setError(true);
-    } finally {
-      lock.current = false;
-      setSaving(false);
-    }
+    onResult(kind === "memory" ? attempts - hits <= cards.length : hits === cards.length,
+      missed.length ? missed.join(" · ") : cards.map(c => c.word).join(" · "));
   };
   return (
-    <ModalShell open onClose={onClose} maxWidth="max-w-lg" ariaLabel={name}>
-      <div className="flex flex-col gap-4">
-        <header className="flex gap-3 items-center">
-          <EmblemIcon name={info.icon} size={34} />
-          <h2 className="font-display text-xl font-bold flex-1">{name}</h2>
-          <button className="btn-secondary p-2 rounded-xl" aria-label={pt ? "Fechar" : "Close"} onClick={onClose}><XIcon size={18} /></button>
-        </header>
-        {cards.length < 2 ? <p>{pt ? "Gere outro baralho para jogar." : "Generate another deck to play."}</p>
-          : result !== null ? <>
-            <div className="card-subtle rounded-2xl p-6 text-center">
-              <EmblemIcon name="trophy" size={62} className="mx-auto" />
-              <p className="font-display text-3xl font-bold mt-3">{score}% {result > 0 && `· +${result} XP`}</p>
-              <p>{hits}/{attempts} {pt ? "acertos" : "correct"}</p>
-            </div>
-            {!!missed.length && <div><h3 className="font-bold">{pt ? "Para revisar" : "Review"}</h3>
-              {cards.filter(c => missed.includes(c.word)).map(c => <p key={c.word}>{c.word} · {c.translation}</p>)}</div>}
-            <button className={primary} onClick={onClose}>{pt ? "Concluir" : "Finish"}</button>
-          </> : <>
+    <fieldset disabled={locked} className="flex flex-col gap-4 min-w-0">
             <div className="flex items-center gap-3"><div className="flex-1"><ProgressBar value={100 * done / cards.length} tone="brand" /></div>
               <span className="text-sm font-bold tabular-nums">{done}/{cards.length}</span></div>
             <p className="text-sm text-[var(--ink-muted)]">{pt ? info.tip : info.help}</p>
@@ -150,53 +114,9 @@ export function MiniGame({ session, onClose }: { session: GameSession; onClose: 
             {correct !== null && <p role="status" className={`font-bold ${correct ? "text-[var(--success-ink)]" : "text-[var(--coral-ink)]"}`}>
               {kind === "memory" ? (pt ? "Tente outro par" : "Try another pair")
                 : `${correct ? "✓" : "✗"} ${current.word} · ${current.translation}`}</p>}
-            {error && <p role="alert">{pt ? "Não foi possível salvar. Tente de novo." : "Could not save. Try again."}</p>}
-            {(complete || correct !== null) && <button className={primary} disabled={saving} onClick={next}>
-              {complete ? (pt ? "Ver resultado" : "See results") : (pt ? "Continuar" : "Continue")}</button>}
-          </>}
-      </div>
-    </ModalShell>
+      {!locked && (complete || correct !== null) && <button className={primary} onClick={next}>
+        {complete ? (pt ? "Concluir exercício" : "Finish exercise") : (pt ? "Continuar" : "Continue")}
+      </button>}
+    </fieldset>
   );
-}
-
-export function GameShelf({ onPlay, disabled }: { onPlay: (session: GameSession) => void; disabled: boolean }) {
-  const { boot, refresh, showToast } = useAppStore();
-  const [busy, setBusy] = useState(false);
-  if (!boot?.tutor.completed) return null;
-  const { tutor, active_course: course } = boot;
-  const pt = boot.profile.ui_lang !== "en";
-  const latest = course.units.flatMap(u => u.lessons).filter(l => l.vocab_items.length && l.id !== tutor.lesson?.id).at(-1);
-  const cards = tutor.deck?.cards ?? latest?.vocab_items ?? [];
-  const source = tutor.deck ? `deck_${tutor.deck_number}` : latest?.id ?? "";
-  const generate = async () => {
-    setBusy(true);
-    try {
-      await api.generateDeck(course.id);
-      await refresh();
-    } catch (e) {
-      showToast(String(e), "warn");
-    } finally {
-      setBusy(false);
-    }
-  };
-  return <section className="card-surface p-5 flex flex-col gap-4">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h2 className="font-display text-lg font-bold">{pt ? "Minijogos" : "Mini-games"} · {tutor.level}</h2>
-        <p className="text-sm text-[var(--ink-muted)]">{tutor.deck?.title ?? latest?.title_pt ?? (pt ? "Crie um baralho com seu nível atual." : "Create a deck for your current level.")}</p>
-      </div>
-      <button className="btn-secondary px-4 py-2 rounded-xl font-bold text-sm" disabled={busy || disabled || !tutor.configured} onClick={generate}>
-        {busy ? (pt ? "Gerando…" : "Generating…") : (pt ? "Novo baralho com IA" : "New AI deck")}</button>
-    </div>
-    {cards.length > 0 && <div className="grid sm:grid-cols-3 gap-3">
-      {gameKinds.map(kind => {
-        const info = games[kind];
-        const best = tutor.games?.[`${source}_${kind}`];
-        return <button key={kind} className={tile + " flex flex-col gap-2 items-center disabled:opacity-50"}
-          disabled={disabled || busy || playable(cards,kind).length < 2} onClick={() => onPlay({kind, cards, source})}>
-          <EmblemIcon name={info.icon} size={32} />{pt ? info.pt : info.en}
-          {best !== undefined && <span className="flex gap-1 text-xs text-[var(--success-ink)]"><CheckCircleIcon size={14} />{best}%</span>}
-        </button>;
-      })}
-    </div>}
-  </section>;
 }

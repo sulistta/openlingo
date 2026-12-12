@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MiniGame } from "../components/MiniGame";
-import { gameKinds, games, playable, type GameSession } from "../lib/games";
+
 import { TutorPage } from "./TutorPage";
 import { speakText, stopSpeaking } from "../lib/audio";
 import { sfx } from "../lib/sfx";
@@ -96,16 +95,6 @@ function buildBezierSegment(
 
 type TrailNode =
   | {
-      kind: "game";
-      key: string;
-      session: GameSession;
-      done: boolean;
-      reached: boolean;
-      offsetX: number;
-      cx: number;
-      cy: number;
-    }
-  | {
       kind: "lesson";
       key: string;
       lesson: Lesson;
@@ -166,7 +155,6 @@ export const LearnPage: React.FC = () => {
     setTab,
   } = useAppStore();
 
-  const [game, setGame] = useState<GameSession | null>(null);
   const [generating, setGenerating] = useState(false);
   const [generationError, setGenerationError] = useState("");
   const [guideUnit, setGuideUnit] = useState<Unit | null>(null);
@@ -667,7 +655,6 @@ export const LearnPage: React.FC = () => {
         </button>
       )}
       {boot.tutor.completed === 0 && <TutorPage />}
-      {game && <MiniGame session={game} onClose={() => setGame(null)} />}
 
       {/* Units & Winding S-Curve Learning Trail */}
       {visibleUnits.map((unit) => {
@@ -695,7 +682,7 @@ export const LearnPage: React.FC = () => {
         const trailNodes: TrailNode[] = [];
         let nodeIdx = 0;
 
-        for (const [slot, lesson] of unit.lessons.entries()) {
+        for (const lesson of unit.lessons) {
           const prog = progressMap.get(lesson.id);
           const completed = Boolean(prog && prog.completed_count > 0);
           const legendary = Boolean(prog?.legendary_done);
@@ -723,21 +710,7 @@ export const LearnPage: React.FC = () => {
             cy,
           });
           nodeIdx += 1;
-          if (slot < gameKinds.length) {
-            const preferred = gameKinds[slot];
-            const cards = lesson.vocab_items;
-            const kind = completed && playable(cards, preferred).length < 2 ? "memory" : preferred;
-            const key = `${lesson.id}_${kind}`;
-            const offsetX = PATH_OFFSETS[nodeIdx % PATH_OFFSETS.length];
-            trailNodes.push({
-              kind: "game", key, session: { source: lesson.id, cards, kind },
-              done: boot.tutor.games?.[key] !== undefined,
-              reached: completed && playable(cards, kind).length >= 2,
-              offsetX, cx: SVG_CENTER_X + offsetX,
-              cy: PATH_TOP_PAD + nodeIdx * NODE_SLOT_HEIGHT + NODE_BTN_SIZE / 2,
-            });
-            nodeIdx += 1;
-          }
+
         }
 
         if (unit.story) {
@@ -919,36 +892,6 @@ export const LearnPage: React.FC = () => {
               {/* Trail Node Slots */}
               {trailNodes.map((node) => {
                 const isShaking = shakeId === node.key;
-
-                if (node.kind === "game") {
-                  const info = games[node.session.kind];
-                  const name = isPt ? info.pt : info.en;
-                  return (
-                    <div key={node.key} className="relative z-10 flex flex-col items-center" style={{height: NODE_SLOT_HEIGHT}}>
-                      <div className="relative flex flex-col items-center" style={{left: node.offsetX}}>
-                        <button type="button" aria-label={name} aria-disabled={!node.reached}
-                          onClick={() => {
-                            if (!node.reached) return triggerWobble(node.key, t.learn.lockedMsg);
-                            sfx.tap();
-                            setGame(node.session);
-                          }}
-                          style={{ "--node-lip": node.reached ? "var(--mango-lip)" : "var(--border-strong)" } as React.CSSProperties}
-                          className={`node-tactile relative flex items-center justify-center w-20 h-20 rounded-[26px] border-2 ${isShaking ? "animate-shake" : ""} ${node.reached ? "bg-[var(--mango-soft)] border-[var(--mango)]" : "bg-[var(--surface-subtle)] border-[var(--border)]"}`}>
-                          <EmblemIcon name={info.icon} size={36} className={!node.reached ? "grayscale opacity-50" : ""} />
-                          {(node.done || !node.reached) && <span className={`absolute -bottom-1 -right-1 rounded-full p-1.5 text-white ${node.done ? "bg-[var(--success)]" : "bg-[var(--ink-muted)]"}`}>
-                            {node.done ? <CheckIcon size={14} /> : <LockIcon size={14} />}
-                          </span>}
-                        </button>
-                        <span className="mt-3 px-2 py-1 text-xs font-bold rounded-xl bg-[var(--bg)] text-center">
-                          {name}
-                          <span className="block text-[var(--ink-muted)]">
-                            {node.done ? `${boot.tutor.games[node.key]}%` : (isPt ? "Minijogo" : "Mini-game")}
-                          </span>
-                        </span>
-                      </div>
-                    </div>
-                  );
-                }
 
                 if (node.kind === "lesson") {
                   const {

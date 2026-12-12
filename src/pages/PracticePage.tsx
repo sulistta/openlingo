@@ -3,8 +3,7 @@ import {
   normalizeLocalAnswer, parseExerciseJson, parseMistakeForDrill, type ParsedMistakeDrill,
 } from "./practice/mistakeDrills";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MiniGame, GameShelf } from "../components/MiniGame";
-import type { GameSession } from "../lib/games";
+
 import { randomShuffle } from "../lib/utils";
 import { AnimatePresence, motion } from "framer-motion";
 import { speakText, stopSpeaking } from "../lib/audio";
@@ -86,8 +85,8 @@ interface DrillFeedback {
 export const PracticePage: React.FC = () => {
   const { boot, activeLesson, activeStory, refresh, showToast, startLesson, setTab } = useAppStore();
   const [subtab, setSubtab] = useState<PracticeSubtab>("review");
-  const [game, setGame] = useState<GameSession | null>(null);
-  const overlayOpen = Boolean(activeLesson || activeStory || game);
+
+  const overlayOpen = Boolean(activeLesson || activeStory);
   const fsrsSubmittingRef = useRef(false);
   const madnessClaimRef = useRef(false);
   const [dueCards, setDueCards] = useState<FsrsCardView[]>([]);
@@ -1031,9 +1030,6 @@ export const PracticePage: React.FC = () => {
           </div>
         }
       />
-
-      <GameShelf onPlay={setGame} disabled={!!preparing || (madnessStarted && !madnessDone) || drilling} />
-      {game && <MiniGame session={game} onClose={() => setGame(null)} />}
 
       {/* Daily Mix & Endless Practice Strip */}
       <section className="card-surface p-4 sm:p-5 flex flex-col gap-3.5">

@@ -1,3 +1,5 @@
+import { MiniGame } from "./MiniGame";
+import { games, lessonGame } from "../lib/games";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { speakText, stopSpeaking } from "../lib/audio";
@@ -139,7 +141,10 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
   const glossary = useMemo(() => buildCourseGlossary(course), [course]);
   const t = getTranslations(profile?.ui_lang || "pt-BR");
   const isPt = profile?.ui_lang !== "en";
-  const current = queue[index];
+  const task = queue[index];
+  const game = task?.kind === "match_pairs" ? lessonGame(task.id, task.pairs) : null;
+  const current = game ? { ...task, prompt_pt: games[game.kind].pt, prompt_en: games[game.kind].en,
+    explanation_pt: "", explanation_en: "" } : task;
   const isRetry = Boolean(current && current.id.includes("_retry_"));
   const isComplete = Boolean(completeData);
   const isUnitJump = lesson.id.startsWith("unit_jump_");
@@ -1087,6 +1092,8 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
                   }}
                 />
               ) : current.kind === "match_pairs" ? (
+                game ? <MiniGame key={current.id} session={game} pt={isPt}
+                  locked={Boolean(feedback)} onResult={handleInstantResult} /> :
                 <MatchPairsView
                   exercise={current}
                   ttsLang={course.tts_lang}
@@ -1262,7 +1269,7 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
               ) : (
                 <span className="text-xs font-bold text-[var(--ink-muted)] ml-auto">
                   {current?.kind === "match_pairs"
-                    ? isPt
+                    ? game ? "" : isPt
                       ? "Combine todos os pares"
                       : "Match all pairs"
                     : isPt

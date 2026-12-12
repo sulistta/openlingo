@@ -7,7 +7,7 @@ import { PracticePage } from "../src/pages/PracticePage";
 import { StoriesPage } from "../src/pages/StoriesPage";
 import languages from "../src-tauri/courses/languages.json";
 import { MiniGame } from "../src/components/MiniGame";
-import { playable, letters, verdicts } from "../src/lib/games";
+import { lessonGame, playable, letters, verdicts } from "../src/lib/games";
 import { TutorPage } from "../src/pages/TutorPage";
 import { useAppStore } from "../src/store/useAppStore";
 import { api } from "../src/lib/tauri";
@@ -108,9 +108,9 @@ it("uses the active language for the main path, practice and stories", async () 
     expect(host.textContent).not.toContain("Onde você quer usar este idioma?");
     expect(host.querySelector('[aria-current="step"]')?.getAttribute("aria-label")).toBe("Etapa 2");
     expect(host.querySelector('[aria-label="Etapa 3"]')?.getAttribute("aria-disabled")).toBe("true");
-    expect(host.textContent).toContain("Memória");
-    expect(host.textContent).toContain("Letras embaralhadas");
-    expect(host.textContent).toContain("Verdadeiro ou falso");
+    expect(host.textContent).not.toContain("Memória");
+    expect(host.textContent).not.toContain("Letras embaralhadas");
+    expect(host.textContent).not.toContain("Verdadeiro ou falso");
     act(() => host.querySelector<HTMLButtonElement>('[aria-current="step"]')!.click());
     const start = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(b => b.textContent?.includes("COMEÇAR"));
     await act(async () => start!.click());
@@ -136,6 +136,11 @@ it("uses the active language for the main path, practice and stories", async () 
 
 const cards = [{ word: "soleil", translation: "sol" }, { word: "lune", translation: "lua" }];
 
+it("rotates inline activities and preserves matching", () => {
+  const pairs = cards.map(c => ({left: c.word, right: c.translation}));
+  expect([1,2,3,4].map(n => lessonGame(`ai_${n}_5`, pairs)?.kind)).toEqual(["memory","letters","verdict",undefined]);
+});
+
 it("keeps shuffled letters and verdicts unambiguous", () => {
   expect(letters("a\u0301 b")).toEqual(["á", "b"]);
   expect(playable([...cards, {word: "autre", translation: "Sol"}], "memory")).toEqual(cards);
@@ -147,15 +152,15 @@ it("keeps shuffled letters and verdicts unambiguous", () => {
 
 it.each(["memory", "letters", "verdict"] as const)("plays %s, saves once and displays the result", async kind => {
   const boot = { active_course: { id: "ai_fr_from_pt" }, profile: {ui_lang: "pt-BR"} } as BootstrapState;
-  const save = vi.spyOn(api, "finishGame").mockResolvedValue(5);
+  const save = vi.fn();
   vi.spyOn(Math, "random").mockReturnValue(0.999);
   useAppStore.setState({ boot, refresh: vi.fn() });
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   try {
-    act(() => root.render(<MiniGame session={{ source: "ai_1", kind, cards }} onClose={vi.fn()} />));
+    act(() => root.render(<MiniGame session={{ kind, cards }} pt locked={false} onResult={save} />));
     const click = (label: string) => {
-      const button = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+      const button = [...document.querySelectorAll<HTMLButtonElement>('fieldset button')]
         .findLast(el => !el.disabled && el.textContent === label);
       expect(button, label).toBeDefined();
       act(() => button!.click());
@@ -173,11 +178,10 @@ it.each(["memory", "letters", "verdict"] as const)("plays %s, saves once and dis
         if (i === 0) click("Continuar");
       }
     }
-    const finish = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(b => b.textContent === "Ver resultado");
+    const finish = [...document.querySelectorAll<HTMLButtonElement>('fieldset button')].find(b => b.textContent === "Concluir exercício");
     await act(async () => finish!.click());
     expect(save).toHaveBeenCalledTimes(1);
-    expect(save).toHaveBeenCalledWith("ai_fr_from_pt", "ai_1", kind, 100, [], expect.any(Number));
-    expect(document.body.textContent).toContain("+5 XP");
+    expect(save).toHaveBeenCalledWith(true, "soleil · lune");
   } finally {
     act(() => root.unmount());
     host.remove();
