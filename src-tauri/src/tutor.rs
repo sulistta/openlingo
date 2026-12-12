@@ -39,7 +39,10 @@ fn skill(mode: Mode, item: &Item) -> &'static str {
         _ => match item.format.as_str() {
             "fill" | "bank" => "grammar",
             "dialogue" => "dialogue",
-            "translate" => "writing",
+            "translate" | "letters" => "writing",
+            "listen_select" | "listen_type" => "listening",
+            "speak_repeat" => "speaking",
+            "memory" | "match" => "vocabulary",
             "pairs" => "vocabulary",
             _ => "reading",
         },
@@ -150,6 +153,20 @@ impl Deck {
 const UNIT_SIZE: u32 = 4;
 
 impl Item {
+    fn game_format(&self) -> bool {
+        matches!(
+            self.format.as_str(),
+            "pairs" | "match" | "memory" | "letters" | "verdict"
+        )
+    }
+
+    fn audio_format(&self) -> bool {
+        matches!(
+            self.format.as_str(),
+            "listen_select" | "listen_type" | "speak_repeat"
+        )
+    }
+
     fn valid_format(&self, mode: Mode) -> bool {
         if self.source.len() > 600
             || self.variants.len() > 5
@@ -162,7 +179,12 @@ impl Item {
         }
         if matches!(mode, Mode::Smart | Mode::Review) {
             match self.format.as_str() {
-                "pairs" => return true,
+                _ if self.game_format() => return true,
+                _ if self.audio_format() => {
+                    if !valid(&self.alternative, 600) {
+                        return false;
+                    }
+                }
                 "translate" | "bank" => {
                     return valid(&self.source, 600) && valid(&self.answer, 240)
                 }
@@ -319,7 +341,19 @@ impl Plan {
 
     fn validate_batch(batch: &Batch, levels: Vec<&str>) -> Result<(), String> {
         let mut seen = HashSet::new();
-        if batch.items.iter().any(|q| q.format == "pairs") {
+        if levels.len() == 10
+            && batch
+                .items
+                .iter()
+                .any(|q| !matches!(q.format.as_str(), "" | "choice"))
+        {
+            return Err("Placement requires choices".into());
+        }
+        let games: Vec<_> = batch.items.iter().filter(|q| q.game_format()).collect();
+        if games.len() > 2 || (games.len() == 2 && games[0].format == games[1].format) {
+            return Err("Use at most two distinct vocabulary games".into());
+        }
+        if !games.is_empty() {
             let left = batch
                 .items
                 .iter()
@@ -411,11 +445,15 @@ impl Plan {
                         "translate" => "type_translate",
                         "bank" if q.answer.split_whitespace().count() > 1 => "word_bank_translate",
                         "bank" => "type_translate",
-                        "pairs" => "match_pairs",
+                        _ if q.game_format() => "match_pairs",
+                        _ if q.audio_format() => q.format.as_str(),
                         _ => "multiple_choice",
                     }
                     .into();
-                    if !q.source.is_empty() {
+                    if q.audio_format() {
+                        ex.audio_text = Some(q.answer.clone());
+                        ex.source_text = (q.format == "speak_repeat").then(|| q.answer.clone());
+                    } else if !q.source.is_empty() {
                         ex.source_text = Some(q.source.clone());
                     }
                     if ex.kind == "word_bank_translate" {
@@ -425,7 +463,11 @@ impl Plan {
                         ex.accepted_answers.extend(q.variants.clone());
                     }
                     if ex.kind == "match_pairs" {
-                        ex.game = batch.game.clone();
+                        ex.game = match q.format.as_str() {
+                            "match" => Some("pairs".into()),
+                            "pairs" => batch.game.clone(),
+                            _ => Some(q.format.clone()),
+                        };
                         ex.accepted_answers.clear();
                         ex.pairs = batch
                             .items
@@ -726,7 +768,8 @@ impl Plan {
                 .iter()
                 .any(|m| m.exercise_id == format!("{id}_{i}"));
             if self.completed > 0 {
-                let key = if matches!(batch.mode, Mode::Listening | Mode::Speaking)
+                let key = if (matches!(batch.mode, Mode::Listening | Mode::Speaking)
+                    || item.audio_format())
                     && written.contains(&i)
                 {
                     "reading"
@@ -843,11 +886,13 @@ async fn generate(
         Some("story") => r#"Write one original continuous story. Each item has a "passage" containing its next short scene in target_language, then a comprehension question and choices about that scene."#,
         Some("listening" | "speaking") => r#"Each answer is a natural short sentence to hear or repeat. The question is only a brief instruction in ui_language without the answer. Make the other choices sound similar. Add "alternative" to each item: a distinct self-contained written question with the same correct choice when audio is unavailable."#,
         _ if context["placement"] == true => "Assess varied skills with increasing difficulty. Use only self-contained multiple choice questions in target_language.",
-        _ => r#"Give six items with "format" in order: "choice", "fill", "dialogue", "translate", "bank", "pairs".
+        _ => r#"Design six items. Choose each item's "format" and position yourself using competencies, review_skills and the lesson topic. Vary the sequence from recent_formats. Prefer extra practice in weaker areas, with at least two different formats. Start with support and progress to independent production. If recall_slots is 2, slots 1 and 2 will be replaced locally by delayed recall: supply simple choice items there and plan the other four freely.
+Allowed formats: choice, fill, dialogue, translate, bank, listen_select, listen_type, speak_repeat, match, memory, letters, verdict.
+For listen_select (hear and choose), listen_type (dictation) and speak_repeat (repeat aloud), answer is a short natural target_language sentence. Include four similar options containing the answer and an "alternative" written question with the same answer if audio is unavailable. Never put the answer in question or source. For weak listening use listening formats, weak speaking use speak_repeat and dialogue, weak writing use translate and letters.
 For choice ask a self-contained question in target_language, or use ui_language with a worked example when scaffold is true. For all others use a short instruction in ui_language as question.
 For fill include "source" with one ___ gap in target_language. For dialogue give the first speaker's line in target_language in "source" and reply choices.
 For translate and bank give a short source_language phrase in "source", its target_language translation as answer, optional "variants" array of equivalent translations and no options. Bank uses a multiword sentence.
-For pairs ask to match the six vocabulary terms, omit answer and options. Use six distinct terms and distinct translations across the batch.
+Choose zero, one or two DIFFERENT games at suitable positions: match (join translations), memory (recall pairs), letters (spell words), verdict (judge translations). For games omit answer and options, supply an instruction as question. For letters use spellable words with 2-12 letters. Use six distinct terms and distinct translations across the batch.
 Prioritize review_skills and due_vocabulary, especially in review mode. Introduce new material at the student's level in fresh contexts."#,
     };
     let system = format!(
@@ -914,7 +959,9 @@ fn context(
     mode: Mode,
     due: Vec<String>,
 ) -> serde_json::Value {
-    json!({"competencies":plan.profile(),"lesson_number":plan.completed,"unit_step":plan.completed.saturating_sub(1)%UNIT_SIZE+1,
+    json!({"recent_formats":plan.history.iter().rev().take(2).map(|b|b.items.iter().map(|q|q.format.as_str()).collect::<Vec<_>>()).collect::<Vec<_>>(),
+        "recall_slots":if mode==Mode::Review && plan.completed>0 && plan.completed%UNIT_SIZE==0 && plan.due(chrono::Utc::now().timestamp()).len()==2 {2}else{0},
+        "competencies":plan.profile(),"lesson_number":plan.completed,"unit_step":plan.completed.saturating_sub(1)%UNIT_SIZE+1,
         "scaffold": plan.level==BEGINNER || (plan.level==0 && plan.completed>0 && plan.completed<=4),
         "support_needed":plan.trend<0,"levels":plan.levels(),"recent_titles":plan.recent,
         "review_skills":plan.review,"placement":plan.completed==0,"ui_language":ui_lang,
@@ -1296,6 +1343,64 @@ mod tests {
             assert_eq!(payload["levels"], json!(vec!["A1"; 6]));
             assert_eq!(payload["due_vocabulary"][0], "viaje");
         }
+    }
+
+    #[test]
+    fn mixed_lesson_preserves_model_order_games_and_audio_fallbacks() {
+        let mut p = Plan {
+            completed: 1,
+            ..Default::default()
+        };
+        prepare(&mut p);
+        let mut b = p.pending.take().unwrap();
+        for (i, format) in [
+            "listen_select",
+            "memory",
+            "translate",
+            "speak_repeat",
+            "letters",
+            "listen_type",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let q = &mut b.items[i];
+            q.format = (*format).into();
+            q.source = format!("source {i}");
+            q.term = format!("term {i}");
+            q.translation = format!("translation {i}");
+            q.alternative = format!("alternative {i}");
+        }
+        p.adapt(&mut b, 0);
+        Plan::validate_batch(&b, p.levels()).unwrap();
+        let ex = Plan::lesson(&b, 1).exercises;
+        assert_eq!(
+            ex.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(),
+            [
+                "listen_select",
+                "match_pairs",
+                "type_translate",
+                "speak_repeat",
+                "match_pairs",
+                "listen_type"
+            ]
+        );
+        assert_eq!(ex[1].game.as_deref(), Some("memory"));
+        assert_eq!(ex[4].game.as_deref(), Some("letters"));
+        assert!(ex[0].source_text.is_none());
+        assert_eq!(ex[3].source_text.as_deref(), Some("two"));
+        assert_eq!(ex[5].hint_pt.as_deref(), Some("alternative 5"));
+        p.pending = Some(b.clone());
+        p.finish_with_alternatives("ai_1", &errors("ai_1", 1), &[5])
+            .unwrap();
+        assert_eq!(p.skills["listening"], [false]);
+        assert_eq!(p.skills["reading"], [true]);
+        assert_eq!(p.skills["writing"], [true, true]);
+        assert_eq!(p.skills["speaking"], [true]);
+        b.items[0].alternative.clear();
+        assert!(Plan::validate_batch(&b, p.levels()).is_err());
+        b.items[0].format = "verdict".into();
+        assert!(Plan::validate_batch(&b, p.levels()).is_err());
     }
 
     #[test]
