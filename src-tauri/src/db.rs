@@ -184,6 +184,8 @@ pub struct LocalLeagueState {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FullBackup {
+    #[serde(default)]
+    pub tutor: crate::tutor::Plan,
     pub version: u32,
     pub exported_at: i64,
     pub profile: UserProfile,
@@ -274,6 +276,9 @@ impl Db {
                     date_iso TEXT PRIMARY KEY
                 );
 
+                CREATE TABLE IF NOT EXISTS tutor_plan (
+                    id INTEGER PRIMARY KEY CHECK(id = 1), data TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS story_attempts (
                     course_id TEXT NOT NULL,
                     story_id TEXT NOT NULL,
@@ -767,6 +772,28 @@ impl Db {
         Ok(())
     }
 
+    pub fn plan(&self) -> Result<crate::tutor::Plan, String> {
+        let raw: Option<String> = self
+            .conn
+            .query_row("SELECT data FROM tutor_plan WHERE id=1", [], |r| r.get(0))
+            .optional()
+            .map_err(|e| e.to_string())?;
+        raw.map(|s| serde_json::from_str(&s).map_err(|e| e.to_string()))
+            .transpose()
+            .map(Option::unwrap_or_default)
+    }
+
+    pub fn save_plan(&self, plan: &crate::tutor::Plan) -> Result<(), String> {
+        plan.validate()?;
+        self.conn
+            .execute(
+                "INSERT OR REPLACE INTO tutor_plan (id,data) VALUES (1,?1)",
+                [serde_json::to_string(plan).map_err(|e| e.to_string())?],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
     pub fn get_profile(&self) -> Result<UserProfile, String> {
         self.refresh_hearts_and_streak()?;
         let today = today_iso();
@@ -1165,6 +1192,11 @@ impl Db {
             let xp_awarded = if double_xp_applied { raw_xp * 2 } else { raw_xp };
             let gems_awarded = if earned_legendary { 25 } else { 10 };
 
+            if course_id == crate::tutor::COURSE && lesson_id.strip_prefix("ai_").is_some_and(|id| id.parse::<u32>().is_ok()) {
+                let mut plan = self.plan()?;
+                plan.finish(lesson_id, &mistakes)?;
+                self.save_plan(&plan)?;
+            }
             let is_synthetic = lesson_id.ends_with("_speech_drill")
                 || lesson_id.starts_with("daily_mix_")
                 || lesson_id.starts_with("unit_jump_");
@@ -2319,6 +2351,7 @@ impl Db {
             .map_err(|e| e.to_string())?;
 
         Ok(FullBackup {
+            tutor: self.plan()?,
             version: 2,
             exported_at: now_ts(),
             profile,
@@ -2407,6 +2440,7 @@ impl Db {
         )
         .map_err(|e| e.to_string())?;
 
+        self.save_plan(&backup.tutor)?;
         let p = &backup.profile;
         tx.execute(
             "UPDATE user_profile SET

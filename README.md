@@ -1,8 +1,24 @@
-# 🐦 OpenLingo — 100% Local, Self-Hosted, Open-Source Language Learning App
+# 🐦 OpenLingo — Local-first, Open-Source Language Learning App
 
-**OpenLingo** is a multiplatform (Linux, Windows, macOS, Android, iOS) open-source language learning application built with **Tauri v2**, **React 19 + Tailwind CSS v4**, **bundled SQLite**, **FSRS-5**, and **Sherpa-ONNX 2.0.3** — designed with zero server dependencies, zero cloud APIs, and zero robotic speech.
+**OpenLingo** is a multiplatform (Linux, Windows, macOS, Android, iOS) open-source language learning application built with **Tauri v2**, **React 19 + Tailwind CSS v4**, **bundled SQLite**, **FSRS-5**, and **Sherpa-ONNX 2.0.3** — with offline courses and an optional OpenAI-compatible English tutor.
 
 ---
+
+## Adaptive English
+
+Select **Inglês com IA** during onboarding or from the course menu. Start the desktop app with a Chat Completions endpoint and its model identifier. For example, with a local server already running, replace the model name below with the one it serves.
+
+```bash
+export OPENLINGO_LLM_BASE_URL=http://127.0.0.1:1234/v1
+export OPENLINGO_LLM_MODEL=your-model-id
+pnpm tauri dev
+```
+
+For authenticated endpoints, set `OPENLINGO_LLM_API_KEY` in the app process environment. Keep credentials out of source control and Vite variables. The Rust client appends `/chat/completions`, accepts HTTP on loopback or HTTPS, and expects a non-streaming response containing plain JSON in `choices[0].message.content`.
+
+Each generation sends the learning goal, interface language, requested levels, review topics and up to six recent titles to the configured provider. A remote provider receives this information. The app stores the plan and pending lesson locally and includes them in backups. Reopening a pending lesson starts it from the first question without another request.
+
+The ten-question placement test samples reading and language use from A1 to C1. This is a practice estimate, not certification. Subsequent batches contain six questions. Two consecutive batches with at least five first-try successes move the estimate up one level. Two with at most two successes move it down one. Grading, retries, vocabulary review and mistake practice run locally. Structural checks cannot guarantee that a model's answer key is correct. The original courses work without a provider.
 
 ## Why OpenLingo? (Researched Local Open-Source AI Stack)
 

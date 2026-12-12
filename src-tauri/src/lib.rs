@@ -3,6 +3,7 @@ pub mod courses;
 pub mod db;
 pub mod fsrs;
 pub mod speech;
+mod tutor;
 
 use commands::AppState;
 use courses::CourseRegistry;
@@ -67,18 +68,21 @@ pub fn run() {
 
             let db_path = data_dir.join("openlingo.db");
             let db = Db::open(&db_path).map_err(std::io::Error::other)?;
-            let courses = CourseRegistry::load_builtins().map_err(std::io::Error::other)?;
+            let mut courses = CourseRegistry::load_builtins().map_err(std::io::Error::other)?;
+            courses.add_tutor();
             let speech = Arc::new(SpeechManager::new(models_dir, audio_cache_dir));
 
             app.manage(AppState {
                 db: Mutex::new(db),
                 speech,
                 courses,
+                tutor_lock: tokio::sync::Mutex::new(()),
                 model_operations: tokio::sync::Mutex::new(()),
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            tutor::prepare_english,
             commands::get_bootstrap_state,
             commands::set_active_course,
             commands::update_profile_settings,

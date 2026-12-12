@@ -22,6 +22,7 @@ export function isTauri(): boolean {
 }
 
 export const api = {
+  prepareEnglish: (goal: string) => invoke<void>("prepare_english", { goal }),
   getBootstrapState: () => invoke<BootstrapState>("get_bootstrap_state"),
   setActiveCourse: (courseId: string) =>
     invoke<BootstrapState>("set_active_course", { courseId }),

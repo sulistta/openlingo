@@ -26,11 +26,13 @@ pub struct AppState {
     pub db: Mutex<Db>,
     pub speech: Arc<SpeechManager>,
     pub courses: CourseRegistry,
+    pub tutor_lock: tokio::sync::Mutex<()>,
     pub model_operations: tokio::sync::Mutex<()>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct BootstrapState {
+    pub tutor: serde_json::Value,
     pub profile: UserProfile,
     pub active_course: Course,
     pub courses: Vec<CourseSummary>,
@@ -164,11 +166,13 @@ pub fn get_bootstrap_state(state: State<'_, AppState>) -> Result<BootstrapState,
     let owned_shop_items = db.get_owned_shop_items()?;
     let achievements = db.get_achievements()?;
     let activity_heatmap = db.get_activity_heatmap(84)?;
+    let tutor = db.plan()?.view()?;
     drop(db);
     let models = list_models_status(&state.speech.models_dir);
     let cache_stats = state.speech.tts.cache_stats();
 
     Ok(BootstrapState {
+        tutor,
         profile,
         active_course,
         courses: summaries,

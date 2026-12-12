@@ -1060,7 +1060,7 @@ export const PracticePage: React.FC = () => {
             <FlagBadge code={course.flag} size={26} />
           </div>
         }
-        action={
+        action={speechExercises.length > 0 &&
           <button
             type="button"
             onClick={handleLaunchSpeechDrill}

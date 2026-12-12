@@ -424,6 +424,7 @@ export const ProfilePage: React.FC = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {courses.map((c) => {
             const isActive = c.id === active_course.id;
+            const adaptive = c.id === "ai_en_from_pt";
             const activePct = isActive
               ? Math.min(
                   100,
@@ -460,6 +461,7 @@ export const ProfilePage: React.FC = () => {
                         {isPt ? c.title_pt : c.title_en}
                       </p>
                       <p className="text-xs font-medium text-[var(--ink-muted)] mt-0.5">
+                        {adaptive ? (isPt ? "Trilha adaptativa" : "Adaptive path") : <>
                         {c.unit_count}{" "}
                         {isPt
                           ? c.unit_count === 1
@@ -476,6 +478,7 @@ export const ProfilePage: React.FC = () => {
                           : c.lesson_count === 1
                           ? "lesson"
                           : "lessons"}
+                        </>}
                       </p>
                     </div>
                   </div>
@@ -495,14 +498,15 @@ export const ProfilePage: React.FC = () => {
                         <span>{isPt ? "Curso ativo" : "Active course"}</span>
                       </span>
                       <span className="tabular-nums">
-                        {lesson_progress.length}/{c.lesson_count} · {activePct}%
+                        {adaptive ? (boot.tutor.completed ? boot.tutor.level : "A1 – C1")
+                          : `${lesson_progress.length}/${c.lesson_count} · ${activePct}%`}
                       </span>
                     </div>
-                    <ProgressBar
+                    {!adaptive && <ProgressBar
                       value={activePct}
                       tone="brand"
                       heightClass="h-2.5"
-                    />
+                    />}
                   </div>
                 )}
               </div>

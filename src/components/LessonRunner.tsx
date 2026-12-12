@@ -114,8 +114,10 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
     }[]
   >([]);
   const [quitOpen, setQuitOpen] = useState(false);
+  const isTutor = boot?.active_course.id === "ai_en_from_pt" && /^ai_\d+$/.test(lesson.id);
+  const placement = isTutor && lesson.kind === "placement";
   const [outOfHearts, setOutOfHearts] = useState(() =>
-    Boolean(boot?.profile && !boot.profile.zen_mode && boot.profile.hearts <= 0)
+    Boolean(!placement && boot?.profile && !boot.profile.zen_mode && boot.profile.hearts <= 0)
   );
   const [refillingHearts, setRefillingHearts] = useState(false);
   const [completeData, setCompleteData] =
@@ -316,7 +318,7 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
             exercise_json: JSON.stringify(canonicalExercise),
           },
         ]);
-        if (!current.id.includes("_retry_")) {
+        if (!placement && !current.id.includes("_retry_")) {
           setQueue((q) => [
             ...q,
             withShuffledChoices({
@@ -333,7 +335,7 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
           expectedAnswer: expected,
           userAnswer: answer.trim(),
         });
-        if (!profile.zen_mode) {
+        if (!placement && !profile.zen_mode) {
           triggerHeartLoss();
           try {
             const updatedProfile = await api.consumeHeart();
@@ -939,19 +941,19 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
               : { x: 0, scale: 1 }
           }
           transition={{ duration: 0.42, ease: "easeInOut" }}
-          title={profile.zen_mode ? t.hud.zenMode : t.hud.hearts}
+          title={(placement || profile.zen_mode) ? t.hud.zenMode : t.hud.hearts}
           aria-label={
-            profile.zen_mode
+            placement || profile.zen_mode
               ? t.hud.zenMode
               : `${profile.hearts} ${t.hud.hearts}`
           }
           className={`relative flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-b-2 font-bold text-xs sm:text-sm tabular-nums shrink-0 ${
-            profile.zen_mode
+            placement || profile.zen_mode
               ? "text-[var(--teal)] border-[var(--teal)]/40 border-b-[var(--teal)]/60 bg-[var(--teal-soft)]/60"
               : "border-[var(--border)] border-b-[var(--border-strong)] bg-[var(--surface)] text-[var(--coral)]"
           }`}
         >
-          {profile.zen_mode ? (
+          {placement || profile.zen_mode ? (
             <InfinityIcon size={20} filled className="text-[var(--teal)]" />
           ) : (
             <>
@@ -1216,7 +1218,7 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
               className="max-w-2xl mx-auto flex items-center justify-between gap-2.5 sm:gap-3"
             >
               <div className="flex items-center gap-3 shrink-0">
-                {!isLegendary && (
+                {!isLegendary && !isTutor && (
                   <button
                     type="button"
                     data-lesson-aux="true"

@@ -297,6 +297,14 @@ export interface AudioCacheStats {
 }
 
 export interface BootstrapState {
+  tutor: {
+    goal: string;
+    completed: number;
+    level: string;
+    review: string[];
+    lesson: Lesson | null;
+    configured: boolean;
+  };
   profile: UserProfile;
   active_course: Course;
   courses: CourseSummary[];

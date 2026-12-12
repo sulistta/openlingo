@@ -154,7 +154,7 @@ pub struct ChoiceOption {
     pub subtext: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Exercise {
     pub id: String,
     /// "word_bank_translate" | "multiple_choice" | "listen_select" | "listen_type"
@@ -239,6 +239,19 @@ pub struct CourseRegistry {
 }
 
 impl CourseRegistry {
+    pub fn add_tutor(&mut self) {
+        let mut course = self.builtin["en_from_pt"].clone();
+        course.id = crate::tutor::COURSE.into();
+        course.title_pt = "Inglês com IA".into();
+        course.title_en = "English with AI".into();
+        course.description_pt = "Teste de nível e lições adaptadas ao seu objetivo.".into();
+        course.description_en = "Placement test and lessons tailored to your goal.".into();
+        course.cefr_range = "A1 – C1".into();
+        course.units.clear();
+        self.order.insert(1, course.id.clone());
+        self.builtin.insert(course.id.clone(), course);
+    }
+
     pub fn load_builtins() -> Result<Self, String> {
         let raw_packs = [
             include_str!("../../courses/en_from_pt.json"),
@@ -275,7 +288,7 @@ impl CourseRegistry {
         }
         if matches!(
             course.id.as_str(),
-            "en_from_pt" | "es_from_pt" | "fr_from_pt" | "ja_from_pt"
+            crate::tutor::COURSE | "en_from_pt" | "es_from_pt" | "fr_from_pt" | "ja_from_pt"
         ) {
             return Err("Custom course ID is reserved for a bundled course".into());
         }

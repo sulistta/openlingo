@@ -40,7 +40,7 @@ export const OnboardingModal: React.FC = () => {
     boot?.profile.ui_lang === "en" ? "en" : "pt-BR"
   );
   const [selectedCourseId, setSelectedCourseId] = useState<string>(
-    () => boot?.active_course.id ?? boot?.courses[0]?.id ?? ""
+    () => boot?.tutor.configured ? "ai_en_from_pt" : boot?.active_course.id ?? boot?.courses[0]?.id ?? ""
   );
   const [selectedGoal, setSelectedGoal] = useState<number>(() => {
     const cur = boot?.profile.daily_goal_xp;
@@ -329,7 +329,7 @@ export const OnboardingModal: React.FC = () => {
                         </div>
 
                         <div className="text-xs font-bold text-[var(--teal-ink)] mt-auto">
-                          {c.unit_count} {unitWord}
+                          {c.id === "ai_en_from_pt" ? (isPt ? "Adaptativo" : "Adaptive") : `${c.unit_count} ${unitWord}`}
                         </div>
                       </button>
                     );
