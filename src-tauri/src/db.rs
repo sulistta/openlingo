@@ -276,6 +276,10 @@ impl Db {
                     date_iso TEXT PRIMARY KEY
                 );
 
+                CREATE TABLE IF NOT EXISTS ai_provider (
+                    id INTEGER PRIMARY KEY CHECK(id = 1), base_url TEXT NOT NULL,
+                    model TEXT NOT NULL, has_key INTEGER NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS tutor_plan (
                     id INTEGER PRIMARY KEY CHECK(id = 1), data TEXT NOT NULL
                 );
@@ -769,6 +773,30 @@ impl Db {
                 .execute("UPDATE user_profile SET streak_days = 0 WHERE id = 1", [])
                 .map_err(|e| e.to_string())?;
         }
+        Ok(())
+    }
+
+    pub fn provider(&self) -> Result<crate::provider::Settings, String> {
+        self.conn
+            .query_row(
+                "SELECT base_url,model,has_key FROM ai_provider WHERE id=1",
+                [],
+                |row| {
+                    Ok(crate::provider::Settings {
+                        base_url: row.get(0)?,
+                        model: row.get(1)?,
+                        has_key: row.get(2)?,
+                    })
+                },
+            )
+            .optional()
+            .map(Option::unwrap_or_default)
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn save_provider(&self, settings: &crate::provider::Settings) -> Result<(), String> {
+        self.conn.execute("INSERT OR REPLACE INTO ai_provider (id,base_url,model,has_key) VALUES (1,?1,?2,?3)",
+            params![settings.base_url,settings.model,settings.has_key]).map_err(|e| e.to_string())?;
         Ok(())
     }
 

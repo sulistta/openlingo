@@ -1,3 +1,4 @@
+import { ProviderSettings } from "../components/ProviderSettings";
 import { useState } from "react";
 import { PicoMascot } from "../components/PicoMascot";
 import { api } from "../lib/tauri";
@@ -64,9 +65,17 @@ export function TutorPage() {
           placeholder={pt ? "Ex. Participar de reuniões e apresentar minhas ideias" : "Join meetings and present my ideas"}
         />
       </label>
+      {!ready && (tutor.configured ? (
+        <details className="card-subtle rounded-xl p-4">
+          <summary className="cursor-pointer font-bold break-all">
+            {pt ? "Alterar provedor ou modelo" : "Change provider or model"} · {tutor.provider?.model}
+          </summary>
+          <div className="mt-4"><ProviderSettings /></div>
+        </details>
+      ) : <ProviderSettings />)}
       {!ready && <p className="text-sm text-[var(--ink-muted)]">
         {!tutor.configured
-          ? pt ? "Configure OPENLINGO_LLM_BASE_URL e OPENLINGO_LLM_MODEL e reinicie o app." : "Set OPENLINGO_LLM_BASE_URL and OPENLINGO_LLM_MODEL and restart the app."
+          ? pt ? "Salve o provedor e o modelo para gerar as questões." : "Save the provider and model to generate questions."
           : pt ? "Ao gerar, seu objetivo, nível, tópicos de revisão e títulos recentes serão enviados ao modelo configurado. Evite dados pessoais."
             : "Generation sends your goal, level, review topics and recent titles to the configured model. Avoid personal details."}
       </p>}

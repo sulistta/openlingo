@@ -2,6 +2,7 @@ pub mod commands;
 pub mod courses;
 pub mod db;
 pub mod fsrs;
+mod provider;
 pub mod speech;
 mod tutor;
 
@@ -68,6 +69,14 @@ pub fn run() {
 
             let db_path = data_dir.join("openlingo.db");
             let db = Db::open(&db_path).map_err(std::io::Error::other)?;
+            #[cfg(mobile)]
+            {
+                let mut settings = db.provider().map_err(std::io::Error::other)?;
+                if settings.has_key {
+                    settings.has_key = false;
+                    db.save_provider(&settings).map_err(std::io::Error::other)?;
+                }
+            }
             let mut courses = CourseRegistry::load_builtins().map_err(std::io::Error::other)?;
             courses.add_tutor();
             let speech = Arc::new(SpeechManager::new(models_dir, audio_cache_dir));
@@ -83,6 +92,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             tutor::prepare_english,
+            provider::save_provider,
+            provider::provider_models,
             commands::get_bootstrap_state,
             commands::set_active_course,
             commands::update_profile_settings,

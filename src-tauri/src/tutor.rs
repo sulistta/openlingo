@@ -5,7 +5,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::{collections::HashSet, env, time::Duration};
+use std::{collections::HashSet, time::Duration};
 
 pub const COURSE: &str = "ai_en_from_pt";
 const LEVELS: [&str; 5] = ["A1", "A2", "B1", "B2", "C1"];
@@ -158,7 +158,7 @@ impl Plan {
         });
         Ok(
             json!({"goal":self.goal,"completed":self.completed,"level": LEVELS[self.level],
-            "review":self.review,"lesson":lesson,"configured":configured()}),
+            "review":self.review,"lesson":lesson}),
         )
     }
 
@@ -211,31 +211,17 @@ impl Plan {
     }
 }
 
-pub fn configured() -> bool {
-    ["OPENLINGO_LLM_BASE_URL", "OPENLINGO_LLM_MODEL"]
-        .iter()
-        .all(|k| env::var(k).is_ok_and(|s| !s.trim().is_empty()))
-}
-
 fn endpoint(base: &str) -> Result<reqwest::Url, String> {
-    let url = reqwest::Url::parse(&format!("{}/chat/completions", base.trim_end_matches('/')))
-        .map_err(|_| "Invalid LLM URL")?;
-    if url.query().is_some()
-        || url.fragment().is_some()
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || !(url.scheme() == "https"
-            || (url.scheme() == "http"
-                && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))))
-    {
-        return Err("Use HTTPS or a loopback HTTP endpoint".into());
-    }
-    Ok(url)
+    crate::provider::endpoint(base, "chat/completions")
 }
 
-async fn generate(plan: &Plan, lang: &str) -> Result<Batch, String> {
-    let url = endpoint(&env::var("OPENLINGO_LLM_BASE_URL").map_err(|_| "Missing base URL")?)?;
-    let model = env::var("OPENLINGO_LLM_MODEL").map_err(|_| "Missing model")?;
+async fn generate(
+    plan: &Plan,
+    lang: &str,
+    provider: &crate::provider::Settings,
+) -> Result<Batch, String> {
+    let url = endpoint(&provider.base_url)?;
+    let model = &provider.model;
     let context = json!({"goal":plan.goal, "levels":plan.levels(), "recent_titles":plan.recent,
         "review_skills":plan.review, "placement":plan.completed == 0, "ui_language":lang});
     let body = json!({"model":model, "stream":false,"messages":[
@@ -251,10 +237,9 @@ async fn generate(plan: &Plan, lang: &str) -> Result<Batch, String> {
         .post(url)
         .header("Content-Type", "application/json")
         .body(body.to_string());
-    if let Ok(key) = env::var("OPENLINGO_LLM_API_KEY") {
-        if !key.is_empty() {
-            request = request.bearer_auth(key);
-        }
+    let key = provider.key()?;
+    if !key.is_empty() {
+        request = request.bearer_auth(key);
     }
     let mut response = request.send().await.map_err(|_| "LLM connection failed")?;
     if !response.status().is_success() {
@@ -289,9 +274,9 @@ pub async fn prepare_english(
     state: tauri::State<'_, AppState>,
 ) -> Result<(), String> {
     let _guard = state.tutor_lock.lock().await;
-    let (original, profile) = {
+    let (original, profile, provider) = {
         let db = state.db.lock().map_err(|_| "Database unavailable")?;
-        (db.plan()?, db.get_profile()?)
+        (db.plan()?, db.get_profile()?, db.provider()?)
     };
     if profile.active_course_id != COURSE || !valid(&goal, 600) {
         return Err("Invalid course or goal".into());
@@ -301,7 +286,7 @@ pub async fn prepare_english(
     }
     let mut plan = original.clone();
     plan.goal = goal;
-    plan.pending = Some(generate(&plan, &profile.ui_lang).await?);
+    plan.pending = Some(generate(&plan, &profile.ui_lang, &provider).await?);
     plan.validate()?;
     let db = state.db.lock().map_err(|_| "Database unavailable")?;
     if db.plan()? != original {

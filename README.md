@@ -6,15 +6,9 @@
 
 ## Adaptive English
 
-Select **Inglês com IA** during onboarding or from the course menu. Start the desktop app with a Chat Completions endpoint and its model identifier. For example, with a local server already running, replace the model name below with the one it serves.
+Open **Settings → AI provider** or choose **Inglês com IA** and configure it directly in the course. Select a service or enter an OpenAI-compatible API base URL, including its version path. Enter an API key if required. Click **List models** to query `/models` or type a model ID manually. Choose a chat model and save. Changes apply to the next generation without restarting.
 
-```bash
-export OPENLINGO_LLM_BASE_URL=http://127.0.0.1:1234/v1
-export OPENLINGO_LLM_MODEL=your-model-id
-pnpm tauri dev
-```
-
-For authenticated endpoints, set `OPENLINGO_LLM_API_KEY` in the app process environment. Keep credentials out of source control and Vite variables. The Rust client appends `/chat/completions`, accepts HTTP on loopback or HTTPS, and expects a non-streaming response containing plain JSON in `choices[0].message.content`.
+The desktop app stores keys in the operating system credential store (Secret Service on Linux). Mobile keeps the key for the current session only. Provider settings and keys are excluded from study backups. Changing the base URL removes the previous key on save. The Rust client appends `/chat/completions`, accepts HTTP on loopback or HTTPS, and expects a non-streaming response containing plain JSON in `choices[0].message.content`.
 
 Each generation sends the learning goal, interface language, requested levels, review topics and up to six recent titles to the configured provider. A remote provider receives this information. The app stores the plan and pending lesson locally and includes them in backups. Reopening a pending lesson starts it from the first question without another request.
 

@@ -166,7 +166,11 @@ pub fn get_bootstrap_state(state: State<'_, AppState>) -> Result<BootstrapState,
     let owned_shop_items = db.get_owned_shop_items()?;
     let achievements = db.get_achievements()?;
     let activity_heatmap = db.get_activity_heatmap(84)?;
-    let tutor = db.plan()?.view()?;
+    let mut tutor = db.plan()?.view()?;
+    let provider = db.provider()?;
+    tutor["configured"] = serde_json::json!(!provider.model.is_empty());
+    tutor["provider"] = serde_json::json!(provider);
+    tutor["session_only"] = serde_json::json!(cfg!(mobile));
     drop(db);
     let models = list_models_status(&state.speech.models_dir);
     let cache_stats = state.speech.tts.cache_stats();

@@ -304,6 +304,8 @@ export interface BootstrapState {
     review: string[];
     lesson: Lesson | null;
     configured: boolean;
+    provider: { base_url: string; model: string; has_key: boolean };
+    session_only: boolean;
   };
   profile: UserProfile;
   active_course: Course;

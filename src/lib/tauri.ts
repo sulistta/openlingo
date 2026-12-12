@@ -21,7 +21,15 @@ export function isTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+interface ProviderInput {
+  base_url: string;
+  model: string;
+  api_key: string | null;
+}
+
 export const api = {
+  saveProvider: (input: ProviderInput) => invoke<void>("save_provider", { input }),
+  providerModels: (input: ProviderInput) => invoke<string[]>("provider_models", { input }),
   prepareEnglish: (goal: string) => invoke<void>("prepare_english", { goal }),
   getBootstrapState: () => invoke<BootstrapState>("get_bootstrap_state"),
   setActiveCourse: (courseId: string) =>
