@@ -1,0 +1,53 @@
+name: Windows x64
+on:
+  workflow_dispatch:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.32.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: rustup default stable-x86_64-pc-windows-msvc
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm tauri build --bundles nsis -- --locked
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked --features tauri/custom-protocol --lib
+      - name: Install and launch OpenLingo
+        shell: pwsh
+        run: |
+          $installer = Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe
+          $dir = Join-Path $env:RUNNER_TEMP OpenLingo
+          $setup = Start-Process $installer.FullName -ArgumentList "/S /D=$dir" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Installer failed with exit code $($setup.ExitCode)" }
+          $app = Start-Process "$dir/openlingo.exe" -PassThru
+          try {
+            $db = Join-Path $env:APPDATA org.openlingo.app/openlingo.db
+            for ($i = 0; $i -lt 60; $i++) {
+              Start-Sleep -Seconds 1
+              $app.Refresh()
+              if ($app.HasExited) { throw "OpenLingo exited with code $($app.ExitCode)" }
+              if ($app.MainWindowHandle -ne 0 -and $app.Responding -and (Test-Path $db)) { return }
+            }
+            throw "OpenLingo did not open a responsive window and create its database"
+          } finally {
+            if (!$app.HasExited) { $app.Kill() }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenLingo-Windows-x64
+          path: src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error

@@ -56,6 +56,7 @@ Instead of slow, robotic concatenative voices (e.g., raw eSpeak) or cloud-only T
 ### Prerequisites
 - **Node.js 22+** & **pnpm**
 - **Rust** (`rustup`)
+- Windows x64 requires the MSVC Rust toolchain, Visual Studio Build Tools with Desktop development with C++, a Windows SDK and the WebView2 Runtime.
 - Linux GTK/WebKit dev headers (`libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libssl-dev`)
 
 ### Run Locally (Desktop)
@@ -68,6 +69,19 @@ pnpm tauri dev
 ```bash
 pnpm tauri build
 ```
+
+### Windows x64
+
+Run these commands in PowerShell from the repository root with the prerequisites above installed.
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm tauri build --bundles nsis -- --locked
+```
+
+The installer is in `src-tauri/target/release/bundle/nsis/`. The Windows workflow also installs the package on a fresh runner, checks startup and uploads the installer as a build artifact.
+
+The microphone uses WebView2 first, then WASAPI through CPAL if web capture fails. Allow microphone access for desktop apps in Windows privacy settings. To check speech end to end, download a voice and Whisper model in the voice studio, play a sentence, record it and verify the transcription.
 
 ### Mobile Targets (Android / iOS via Tauri v2)
 `src-tauri/src/lib.rs` exposes `#[cfg_attr(mobile, tauri::mobile_entry_point)]` and `sherpa-onnx` automatically bundles Android `jniLibs` / Apple `xcframework` on mobile targets:
