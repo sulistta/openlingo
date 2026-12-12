@@ -1,0 +1,62 @@
+[
+  {
+    "id": "ai_en_from_pt",
+    "title_pt": "Inglês",
+    "title_en": "English",
+    "description_pt": "Teste de nível e prática personalizada para seu objetivo.",
+    "description_en": "Placement and practice tailored to your goal.",
+    "from_lang": "pt",
+    "target_lang": "en",
+    "tts_lang": "en",
+    "asr_lang": "en",
+    "flag": "en",
+    "accent_color": "#0D9488",
+    "cefr_range": "A1 – C1",
+    "units": []
+  },
+  {
+    "id": "ai_es_from_pt",
+    "title_pt": "Espanhol",
+    "title_en": "Spanish",
+    "description_pt": "Teste de nível e prática personalizada para seu objetivo.",
+    "description_en": "Placement and practice tailored to your goal.",
+    "from_lang": "pt",
+    "target_lang": "es",
+    "tts_lang": "es",
+    "asr_lang": "es",
+    "flag": "es",
+    "accent_color": "#E11D48",
+    "cefr_range": "A1 – C1",
+    "units": []
+  },
+  {
+    "id": "ai_fr_from_pt",
+    "title_pt": "Francês",
+    "title_en": "French",
+    "description_pt": "Teste de nível e prática personalizada para seu objetivo.",
+    "description_en": "Placement and practice tailored to your goal.",
+    "from_lang": "pt",
+    "target_lang": "fr",
+    "tts_lang": "fr",
+    "asr_lang": "fr",
+    "flag": "fr",
+    "accent_color": "#4F46E5",
+    "cefr_range": "A1 – C1",
+    "units": []
+  },
+  {
+    "id": "ai_ja_from_pt",
+    "title_pt": "Japonês",
+    "title_en": "Japanese",
+    "description_pt": "Teste de nível e prática personalizada para seu objetivo.",
+    "description_en": "Placement and practice tailored to your goal.",
+    "from_lang": "pt",
+    "target_lang": "ja",
+    "tts_lang": "ja",
+    "asr_lang": "ja",
+    "flag": "ja",
+    "accent_color": "#059669",
+    "cefr_range": "A1 – C1",
+    "units": []
+  }
+]

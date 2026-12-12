@@ -420,8 +420,8 @@ export const SettingsPage: React.FC = () => {
               </h3>
               <p className="text-xs font-medium text-[var(--ink-muted)] mt-1">
                 {isPt
-                  ? "Importe cursos da comunidade localmente ou baixe o modelo."
-                  : "Import community courses locally or download the JSON template."}
+                  ? "Importe o idioma de um curso. A IA gera as atividades para o seu nível."
+                  : "Import the course language. AI generates activities for your level."}
               </p>
             </div>
           </div>

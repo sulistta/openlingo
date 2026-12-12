@@ -5,12 +5,11 @@ import {
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { randomShuffle } from "../lib/utils";
 import { AnimatePresence, motion } from "framer-motion";
-import { buildAdaptiveMixLesson } from "../lib/adaptiveMix";
 import { speakText, stopSpeaking } from "../lib/audio";
 import { sfx } from "../lib/sfx";
 import { api } from "../lib/tauri";
 import { getTranslations } from "../lib/i18n";
-import type { FsrsCardView, Lesson, MistakeRow } from "../lib/types";
+import type { FsrsCardView, MistakeRow } from "../lib/types";
 import { buildCourseGlossary, tokenizeForHints } from "../lib/wordGlossary";
 import { useAppStore } from "../store/useAppStore";
 import { InteractiveText, WordHintCue } from "../components/InteractiveText";
@@ -83,7 +82,7 @@ interface DrillFeedback {
 }
 
 export const PracticePage: React.FC = () => {
-  const { boot, activeLesson, activeStory, refresh, showToast, startLesson } = useAppStore();
+  const { boot, activeLesson, activeStory, refresh, showToast, startLesson, setTab } = useAppStore();
   const [subtab, setSubtab] = useState<PracticeSubtab>("review");
   const overlayOpen = Boolean(activeLesson || activeStory);
   const fsrsSubmittingRef = useRef(false);
@@ -721,20 +720,7 @@ export const PracticePage: React.FC = () => {
     });
   }, [allVocab, dueCardIdSet, nowSec, vocabFilter, search]);
 
-  const speechExercises = useMemo(
-    () =>
-      (course?.units ?? [])
-        .flatMap((u) => u.lessons)
-        .flatMap((l) => l.exercises)
-        .filter(
-          (ex) =>
-            ex.kind === "speak_repeat" ||
-            ex.kind === "listen_select" ||
-            ex.kind === "listen_type"
-        )
-        .slice(0, 6),
-    [course?.units]
-  );
+  const [preparing, setPreparing] = useState<AdaptiveMixMode | null>(null);
 
   const currentCardHasExampleHints = useMemo(() => {
     if (!currentCard?.example_sentence || !course?.tts_lang) return false;
@@ -777,25 +763,25 @@ export const PracticePage: React.FC = () => {
 
   if (!boot || !profile || !course) return null;
 
-  const handleLaunchAdaptiveMix = (mode: AdaptiveMixMode) => {
-    sfx.tap();
-    const mixLesson = buildAdaptiveMixLesson({
-      course,
-      mode,
-      isPt,
-      lessonProgress: boot.lesson_progress,
-      mistakes,
-      vocabCards: allVocab,
-    });
-    if (!mixLesson || mixLesson.exercises.length === 0) {
-      showToast(
-        isPt
-          ? "Nenhum exercício disponível para este modo neste curso ainda."
-          : "No exercises available for this mode in this course yet."
-      );
+  const handleLaunchAdaptiveMix = async (mode: AdaptiveMixMode) => {
+    if (preparing) return;
+    if (boot.tutor.lesson) return startLesson(boot.tutor.lesson);
+    if (!boot.tutor.completed || !boot.tutor.configured) {
+      setTab("learn");
       return;
     }
-    startLesson(mixLesson, false);
+    setPreparing(mode);
+    try {
+      await api.prepareLesson(course.id, boot.tutor.goal, mode);
+      await refresh();
+      const state = useAppStore.getState();
+      if (state.activeTab === "practice" && state.boot?.active_course.id === course.id &&
+          state.boot.tutor.lesson && !state.activeLesson) startLesson(state.boot.tutor.lesson);
+    } catch (e) {
+      showToast(String(e), "warn");
+    } finally {
+      setPreparing(null);
+    }
   };
 
   const mixModes: {
@@ -846,25 +832,6 @@ export const PracticePage: React.FC = () => {
       iconTone: "bg-[var(--mango-soft)] border-[var(--mango)]/25 text-[var(--mango-ink)]",
     },
   ];
-
-  const handleLaunchSpeechDrill = () => {
-    sfx.tap();
-    if (speechExercises.length === 0) {
-      showToast(isPt ? "Nenhum exercício de áudio neste curso." : "No audio exercises in this course.");
-      return;
-    }
-    const drillLesson: Lesson = {
-      id: `${course.id}_speech_drill`,
-      title_pt: t.practice.speechLab,
-      title_en: t.practice.speechLab,
-      kind: "practice",
-      icon: "mic_studio",
-      xp_reward: 25,
-      vocab_items: [],
-      exercises: speechExercises,
-    };
-    startLesson(drillLesson, false);
-  };
 
   const buildMadnessPool = (): MadnessPoolItem[] => {
     const words = new Set<string>();
@@ -1060,19 +1027,6 @@ export const PracticePage: React.FC = () => {
             <FlagBadge code={course.flag} size={26} />
           </div>
         }
-        action={speechExercises.length > 0 &&
-          <button
-            type="button"
-            onClick={handleLaunchSpeechDrill}
-            className="btn-tactile btn-success self-start sm:self-auto inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold shrink-0"
-          >
-            <MicIcon size={16} filled />
-            <span>{t.practice.speechLab}</span>
-            <span className="px-2 py-0.5 rounded-md bg-black/20 text-[11px] font-bold">
-              +25 XP
-            </span>
-          </button>
-        }
       />
 
       {/* Daily Mix & Endless Practice Strip */}
@@ -1094,13 +1048,24 @@ export const PracticePage: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {mixModes.map((item) => (
+          {boot.tutor.lesson ? (
+            <button type="button" onClick={() => startLesson(boot.tutor.lesson!)}
+              className="btn-tactile btn-primary sm:col-span-2 px-4 py-3 font-bold">
+              {isPt ? "Continuar" : "Continue"} · {boot.tutor.lesson.title_pt}
+            </button>
+          ) : !boot.tutor.completed || !boot.tutor.configured ? (
+            <button type="button" onClick={() => setTab("learn")}
+              className="btn-tactile btn-primary sm:col-span-2 px-4 py-3 font-bold">
+              {isPt ? "Preparar minha trilha" : "Set up my learning path"}
+            </button>
+          ) : mixModes.map((item) => (
             <motion.button
               key={item.mode}
               type="button"
               whileHover={{ y: -2 }}
               whileTap={{ y: 2, scale: 0.985 }}
               transition={SPRING_SNAPPY}
+              disabled={!!preparing}
               onClick={() => handleLaunchAdaptiveMix(item.mode)}
               className={`group tile-tactile p-3.5 flex items-center justify-between gap-3 text-left ${item.cardTone}`}
             >
@@ -1115,7 +1080,7 @@ export const PracticePage: React.FC = () => {
                     {item.label}
                   </span>
                   <span className="text-xs font-semibold text-[var(--ink-muted)]">
-                    {item.meta}
+                    {preparing === item.mode ? (isPt ? "Gerando…" : "Generating…") : item.meta}
                   </span>
                 </div>
               </div>

@@ -12,7 +12,6 @@ import { OnboardingModal } from "./components/OnboardingModal";
 import { PicoMascot } from "./components/PicoMascot";
 import { ToastBanner } from "./components/MotionPrimitives";
 import { AlertCircleIcon, RotateCcwIcon } from "./components/icons";
-import { TutorPage } from "./pages/TutorPage";
 import { LearnPage } from "./pages/LearnPage";
 const StoriesPage = lazy(() => import("./pages/StoriesPage").then((module) => ({ default: module.StoriesPage })));
 const PracticePage = lazy(() => import("./pages/PracticePage").then((module) => ({ default: module.PracticePage })));
@@ -169,9 +168,9 @@ export const App: React.FC = () => {
       <AppShell>
         <Suspense fallback={loadingContent}>
           <div key={activeTab} className="tab-enter">
-            {activeTab === "learn" && (boot.active_course.id === "ai_en_from_pt" ? <TutorPage /> : <LearnPage key={boot.active_course.id} />)}
-            {activeTab === "stories" && <StoriesPage />}
-            {activeTab === "practice" && <PracticePage />}
+            {activeTab === "learn" && <LearnPage key={boot.active_course.id} />}
+            {activeTab === "stories" && <StoriesPage key={boot.active_course.id} />}
+            {activeTab === "practice" && <PracticePage key={boot.active_course.id} />}
             {activeTab === "speech" && <SpeechStudioPage />}
             {activeTab === "league" && <LeaguePage />}
             {activeTab === "shop" && <ShopPage />}

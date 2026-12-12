@@ -186,6 +186,8 @@ pub struct LocalLeagueState {
 pub struct FullBackup {
     #[serde(default)]
     pub tutor: crate::tutor::Plan,
+    #[serde(default)]
+    pub language_plans: std::collections::BTreeMap<String, crate::tutor::Plan>,
     pub version: u32,
     pub exported_at: i64,
     pub profile: UserProfile,
@@ -283,6 +285,11 @@ impl Db {
                 CREATE TABLE IF NOT EXISTS tutor_plan (
                     id INTEGER PRIMARY KEY CHECK(id = 1), data TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS language_plans (
+                    course_id TEXT PRIMARY KEY, data TEXT NOT NULL
+                );
+                INSERT OR IGNORE INTO language_plans SELECT 'ai_en_from_pt', data FROM tutor_plan;
+                DELETE FROM tutor_plan;
                 CREATE TABLE IF NOT EXISTS story_attempts (
                     course_id TEXT NOT NULL,
                     story_id TEXT NOT NULL,
@@ -800,10 +807,14 @@ impl Db {
         Ok(())
     }
 
-    pub fn plan(&self) -> Result<crate::tutor::Plan, String> {
+    pub fn plan(&self, course_id: &str) -> Result<crate::tutor::Plan, String> {
         let raw: Option<String> = self
             .conn
-            .query_row("SELECT data FROM tutor_plan WHERE id=1", [], |r| r.get(0))
+            .query_row(
+                "SELECT data FROM language_plans WHERE course_id=?1",
+                [course_id],
+                |r| r.get(0),
+            )
             .optional()
             .map_err(|e| e.to_string())?;
         raw.map(|s| serde_json::from_str(&s).map_err(|e| e.to_string()))
@@ -811,12 +822,15 @@ impl Db {
             .map(Option::unwrap_or_default)
     }
 
-    pub fn save_plan(&self, plan: &crate::tutor::Plan) -> Result<(), String> {
+    pub fn save_plan(&self, course_id: &str, plan: &crate::tutor::Plan) -> Result<(), String> {
         plan.validate()?;
         self.conn
             .execute(
-                "INSERT OR REPLACE INTO tutor_plan (id,data) VALUES (1,?1)",
-                [serde_json::to_string(plan).map_err(|e| e.to_string())?],
+                "INSERT OR REPLACE INTO language_plans (course_id,data) VALUES (?1,?2)",
+                params![
+                    course_id,
+                    serde_json::to_string(plan).map_err(|e| e.to_string())?
+                ],
             )
             .map_err(|e| e.to_string())?;
         Ok(())
@@ -1220,11 +1234,12 @@ impl Db {
             let xp_awarded = if double_xp_applied { raw_xp * 2 } else { raw_xp };
             let gems_awarded = if earned_legendary { 25 } else { 10 };
 
-            if course_id == crate::tutor::COURSE && lesson_id.strip_prefix("ai_").is_some_and(|id| id.parse::<u32>().is_ok()) {
-                let mut plan = self.plan()?;
+            if lesson_id.strip_prefix("ai_").is_some_and(|id| id.parse::<u32>().is_ok()) {
+                let mut plan = self.plan(course_id)?;
                 plan.finish(lesson_id, &mistakes)?;
-                self.save_plan(&plan)?;
+                self.save_plan(course_id,&plan)?;
             }
+            let lesson_id = lesson_id.strip_prefix("replay_ai_").map(|n| format!("ai_{n}")).unwrap_or_else(|| lesson_id.to_string());
             let is_synthetic = lesson_id.ends_with("_speech_drill")
                 || lesson_id.starts_with("daily_mix_")
                 || lesson_id.starts_with("unit_jump_");
@@ -1265,7 +1280,7 @@ impl Db {
             }
 
             let enrolled = self.enroll_vocab_items(course_id, vocab, ts, false)?;
-            self.insert_mistakes(course_id, lesson_id, mistakes, ts)?;
+            self.insert_mistakes(course_id, &lesson_id, mistakes, ts)?;
             self.recompute_achievements()?;
 
             Ok(CompleteLessonResult {
@@ -2379,7 +2394,24 @@ impl Db {
             .map_err(|e| e.to_string())?;
 
         Ok(FullBackup {
-            tutor: self.plan()?,
+            tutor: self.plan("ai_en_from_pt")?,
+            language_plans: {
+                let mut plans = std::collections::BTreeMap::new();
+                let mut stmt = self
+                    .conn
+                    .prepare(
+                        "SELECT course_id FROM language_plans WHERE course_id != 'ai_en_from_pt'",
+                    )
+                    .map_err(|e| e.to_string())?;
+                for id in stmt
+                    .query_map([], |row| row.get::<_, String>(0))
+                    .map_err(|e| e.to_string())?
+                {
+                    let id = id.map_err(|e| e.to_string())?;
+                    plans.insert(id.clone(), self.plan(&id)?);
+                }
+                plans
+            },
             version: 2,
             exported_at: now_ts(),
             profile,
@@ -2452,7 +2484,8 @@ impl Db {
         let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)
             .map_err(|e| e.to_string())?;
         tx.execute_batch(
-            "DELETE FROM lesson_progress;
+            "DELETE FROM language_plans;
+             DELETE FROM lesson_progress;
              DELETE FROM streak_freeze_days;
              DELETE FROM story_progress;
              DELETE FROM story_attempts;
@@ -2468,7 +2501,10 @@ impl Db {
         )
         .map_err(|e| e.to_string())?;
 
-        self.save_plan(&backup.tutor)?;
+        self.save_plan("ai_en_from_pt", &backup.tutor)?;
+        for (id, plan) in &backup.language_plans {
+            self.save_plan(id, plan)?;
+        }
         let p = &backup.profile;
         tx.execute(
             "UPDATE user_profile SET

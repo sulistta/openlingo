@@ -136,7 +136,13 @@ pub fn get_bootstrap_state(state: State<'_, AppState>) -> Result<BootstrapState,
     let custom_raw = db.list_custom_courses()?;
     let all_courses = state.courses.all_courses(&custom_raw);
 
-    let active_course = match state
+    if let Some((course, _)) = all_courses
+        .iter()
+        .find(|(course, _)| course.id == format!("ai_{}", profile.active_course_id))
+    {
+        profile = db.set_active_course(&course.id)?;
+    }
+    let mut active_course = match state
         .courses
         .get_course(&profile.active_course_id, &custom_raw)
     {
@@ -166,7 +172,9 @@ pub fn get_bootstrap_state(state: State<'_, AppState>) -> Result<BootstrapState,
     let owned_shop_items = db.get_owned_shop_items()?;
     let achievements = db.get_achievements()?;
     let activity_heatmap = db.get_activity_heatmap(84)?;
-    let mut tutor = db.plan()?.view()?;
+    let plan = db.plan(&active_course.id)?;
+    let mut tutor = plan.view()?;
+    active_course.units = plan.units(&active_course.accent_color);
     let provider = db.provider()?;
     tutor["configured"] = serde_json::json!(!provider.model.is_empty());
     tutor["provider"] = serde_json::json!(provider);
@@ -253,16 +261,11 @@ pub fn complete_story(
         return Err("Invalid story attempt ID".into());
     }
     let db = state.db.lock().map_err(|_| "DB lock poisoned")?;
-    let custom = db.list_custom_courses()?;
-    let course = state
-        .courses
-        .get_course(&course_id, &custom)
-        .ok_or("Course not found")?;
-    let story = course
-        .units
-        .iter()
-        .filter_map(|unit| unit.story.as_ref())
-        .find(|story| story.id == story_id)
+    let story = db
+        .plan(&course_id)?
+        .stories()
+        .into_iter()
+        .find(|s| s.id == story_id)
         .ok_or("Story not found")?;
     db.complete_story(&course_id, &story_id, story.xp_reward, &attempt_id)
 }
@@ -622,7 +625,7 @@ pub fn import_custom_course(
 ) -> Result<CourseSummary, String> {
     check_text(&json_str, MAX_COURSE_BYTES)?;
     let course = CourseRegistry::validate_course_json(&json_str)?;
-    let summary = course.to_summary(true);
+    let summary = CourseRegistry::adaptive_import(course.clone()).to_summary(true);
     let db = state.db.lock().map_err(|_| "DB lock poisoned")?;
     db.import_custom_course(&course.id, &json_str)?;
     Ok(summary)

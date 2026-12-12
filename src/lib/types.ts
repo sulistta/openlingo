@@ -303,6 +303,8 @@ export interface BootstrapState {
     level: string;
     review: string[];
     lesson: Lesson | null;
+    mode: "smart" | "listening" | "speaking" | "review" | null;
+    stories: Story[];
     configured: boolean;
     provider: { base_url: string; model: string; has_key: boolean };
     session_only: boolean;

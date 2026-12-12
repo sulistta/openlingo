@@ -114,7 +114,7 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
     }[]
   >([]);
   const [quitOpen, setQuitOpen] = useState(false);
-  const isTutor = boot?.active_course.id === "ai_en_from_pt" && /^ai_\d+$/.test(lesson.id);
+  const isTutor = /^ai_\d+$/.test(lesson.id);
   const placement = isTutor && lesson.kind === "placement";
   const [outOfHearts, setOutOfHearts] = useState(() =>
     Boolean(!placement && boot?.profile && !boot.profile.zen_mode && boot.profile.hearts <= 0)
@@ -542,6 +542,17 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
 
   const skipCurrent = (speechUnavailable = false) => {
     if ((isLegendary && !speechUnavailable) || submittingRef.current || outOfHearts || advanceLock.current === index) return;
+    if (isTutor && current) {
+      // Keep the generated question answerable without recording or playback.
+      stopSpeaking();
+      setAnswer("");
+      setReady(false);
+      setQueue(items => items.map((item, i) => i !== index ? item : {
+        ...item, kind: "multiple_choice", audio_text: null, source_text: null,
+        prompt_pt: item.hint_pt!, prompt_en: item.hint_en!,
+      }));
+      return;
+    }
     if (speechUnavailable) unavailableCount.current += 1;
     stopSpeaking();
     sfx.tap();
@@ -1096,7 +1107,7 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
                   onAnswerChange={() => {}}
                   onInstantResult={handleInstantResult}
                   onSkip={skipCurrent}
-                  skipOnlyIfUnavailable={isLegendary}
+                  skipOnlyIfUnavailable={isLegendary || isTutor}
                 />
               )}
 

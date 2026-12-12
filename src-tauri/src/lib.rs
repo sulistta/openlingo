@@ -77,8 +77,7 @@ pub fn run() {
                     db.save_provider(&settings).map_err(std::io::Error::other)?;
                 }
             }
-            let mut courses = CourseRegistry::load_builtins().map_err(std::io::Error::other)?;
-            courses.add_tutor();
+            let courses = CourseRegistry::load_builtins().map_err(std::io::Error::other)?;
             let speech = Arc::new(SpeechManager::new(models_dir, audio_cache_dir));
 
             app.manage(AppState {
@@ -91,7 +90,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            tutor::prepare_english,
+            tutor::prepare_lesson,
             provider::save_provider,
             provider::provider_models,
             commands::get_bootstrap_state,

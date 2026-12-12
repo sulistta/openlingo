@@ -2,6 +2,10 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
+import { LearnPage } from "../src/pages/LearnPage";
+import { PracticePage } from "../src/pages/PracticePage";
+import { StoriesPage } from "../src/pages/StoriesPage";
+import languages from "../src-tauri/courses/languages.json";
 import { TutorPage } from "../src/pages/TutorPage";
 import { useAppStore } from "../src/store/useAppStore";
 import { api } from "../src/lib/tauri";
@@ -17,12 +21,13 @@ afterEach(() => {
 
 it("generates once and launches a cached lesson even without the provider", async () => {
   const boot = {
+    active_course: { id: "ai_es_from_pt", title_pt: "Espanhol" },
     profile: { ui_lang: "pt-BR" },
     tutor: { configured: true, completed: 1, goal: "Reuniões", level: "B1", review: ["Tempos verbais"], lesson: null },
   } as BootstrapState;
   const lesson = { id: "ai_1", title_pt: "Reunião" };
   const prepared = { ...boot, tutor: { ...boot.tutor, configured: false, lesson } } as BootstrapState;
-  const prepare = vi.spyOn(api, "prepareEnglish").mockResolvedValue();
+  const prepare = vi.spyOn(api, "prepareLesson").mockResolvedValue();
   vi.spyOn(api, "getBootstrapState").mockResolvedValue(prepared);
   useAppStore.setState({ boot });
   const host = document.createElement("div");
@@ -32,7 +37,7 @@ it("generates once and launches a cached lesson even without the provider", asyn
     expect(host.textContent).toContain("B1");
     expect(host.textContent).toContain("Tempos verbais");
     await act(async () => host.querySelector("section > button")!.click());
-    expect(prepare).toHaveBeenCalledWith("Reuniões");
+    expect(prepare).toHaveBeenCalledWith("ai_es_from_pt", "Reuniões", "smart");
     expect(host.querySelector("button")!.textContent).toBe("Começar");
     act(() => host.querySelector("section > button")!.click());
     expect(useAppStore.getState().activeLesson?.lesson).toEqual(lesson);
@@ -44,6 +49,7 @@ it("generates once and launches a cached lesson even without the provider", asyn
 
 it("lists the selected provider's models and saves the choice without forwarding the old key", async () => {
   const boot = {
+    active_course: { id: "ai_es_from_pt", title_pt: "Espanhol" },
     profile: { ui_lang: "pt-BR" },
     tutor: { configured: true, completed: 0, goal: "", review: [], lesson: null,
       provider: { base_url: "https://api.openai.com/v1", model: "original", has_key: true } },
@@ -70,6 +76,40 @@ it("lists the selected provider's models and saves the choice without forwarding
     });
     await act(async () => host.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
     expect(save).toHaveBeenCalledWith({ base_url, model: "local-chat", api_key: "" });
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});
+
+it("uses the active language for the main path, practice and stories", async () => {
+  const french = languages.find(c => c.target_lang === "fr")!;
+  const boot = {
+    active_course: french, courses: languages, profile: { ui_lang: "pt-BR", hearts: 5 },
+    lesson_progress: [], story_progress: [], claimed_chests: [],
+    tutor: { configured: true, completed: 2, level: "A2", goal: "Viagem", review: [], lesson: null, stories: [] },
+  } as unknown as BootstrapState;
+  const prepare = vi.spyOn(api, "prepareLesson").mockResolvedValue();
+  vi.spyOn(api, "getAllVocab").mockResolvedValue([]);
+  vi.spyOn(api, "getMistakes").mockResolvedValue([]);
+  vi.spyOn(api, "getFsrsDueCards").mockResolvedValue([]);
+  useAppStore.setState({ boot, refresh: vi.fn(), showToast: vi.fn() });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  try {
+    for (const [Page, label, mode] of [
+      [LearnPage, "Gerar próxima lição", "smart"],
+      [PracticePage, "Foco em Escuta", "listening"],
+      [PracticePage, "Foco em Fala", "speaking"],
+      [PracticePage, "Revisão Geral", "review"],
+      [StoriesPage, "Gerar história", "story"],
+    ] as const) {
+      await act(async () => root.render(<Page />));
+      const button = [...host.querySelectorAll("button")].find(el => el.textContent?.includes(label));
+      expect(button, label).toBeDefined();
+      await act(async () => button!.click());
+      expect(prepare).toHaveBeenLastCalledWith(french.id, "Viagem", mode);
+    }
   } finally {
     act(() => root.unmount());
     host.remove();

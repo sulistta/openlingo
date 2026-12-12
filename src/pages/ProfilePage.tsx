@@ -424,16 +424,6 @@ export const ProfilePage: React.FC = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {courses.map((c) => {
             const isActive = c.id === active_course.id;
-            const adaptive = c.id === "ai_en_from_pt";
-            const activePct = isActive
-              ? Math.min(
-                  100,
-                  Math.round(
-                    (lesson_progress.length / Math.max(1, c.lesson_count)) * 100
-                  )
-                )
-              : 0;
-
             return (
               <div
                 key={c.id}
@@ -461,24 +451,7 @@ export const ProfilePage: React.FC = () => {
                         {isPt ? c.title_pt : c.title_en}
                       </p>
                       <p className="text-xs font-medium text-[var(--ink-muted)] mt-0.5">
-                        {adaptive ? (isPt ? "Trilha adaptativa" : "Adaptive path") : <>
-                        {c.unit_count}{" "}
-                        {isPt
-                          ? c.unit_count === 1
-                            ? "unidade"
-                            : "unidades"
-                          : c.unit_count === 1
-                          ? "unit"
-                          : "units"}{" "}
-                        · {c.lesson_count}{" "}
-                        {isPt
-                          ? c.lesson_count === 1
-                            ? "lição"
-                            : "lições"
-                          : c.lesson_count === 1
-                          ? "lesson"
-                          : "lessons"}
-                        </>}
+                        {isPt ? "Trilha adaptativa" : "Adaptive path"}
                       </p>
                     </div>
                   </div>
@@ -498,15 +471,9 @@ export const ProfilePage: React.FC = () => {
                         <span>{isPt ? "Curso ativo" : "Active course"}</span>
                       </span>
                       <span className="tabular-nums">
-                        {adaptive ? (boot.tutor.completed ? boot.tutor.level : "A1 – C1")
-                          : `${lesson_progress.length}/${c.lesson_count} · ${activePct}%`}
+                        {boot.tutor.completed ? boot.tutor.level : (isPt ? "A avaliar" : "Not assessed")}
                       </span>
                     </div>
-                    {!adaptive && <ProgressBar
-                      value={activePct}
-                      tone="brand"
-                      heightClass="h-2.5"
-                    />}
                   </div>
                 )}
               </div>

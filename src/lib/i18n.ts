@@ -100,7 +100,7 @@ const pt = {
   },
   stories: {
     title: "Histórias Interativas",
-    subtitle: "Diálogos com múltiplas vozes neurais locais e desafios de compreensão.",
+    subtitle: "Histórias geradas para seu nível, com narração e perguntas de compreensão.",
     minutes: "min",
     completed: "Concluída",
     startStory: "Ler & Ouvir",
@@ -143,7 +143,7 @@ const pt = {
     vocabFilterMastered: "Dominadas",
     mixTitle: "Mix Diário & Treino Infinito",
     mixSub:
-      "Sessões adaptativas 100% offline combinando seus erros, cartões FSRS e desafios do curso.",
+      "A IA cria uma prática para seu nível com base nos erros recentes e no vocabulário a revisar.",
     mixSmart: "Mix Inteligente",
     mixListening: "Foco em Escuta",
     mixSpeaking: "Foco em Fala",
@@ -198,8 +198,8 @@ const pt = {
   profile: {
     heatmap: "Atividade dos Últimos 84 Dias",
     achievements: "Conquistas",
-    customCourseTitle: "Cursos Comunitários & Backup Local",
-    importCourse: "Importar Curso (.json)",
+    customCourseTitle: "Idiomas e backup local",
+    importCourse: "Importar idioma (.json)",
     downloadTemplate: "Baixar Modelo JSON",
     exportBackup: "Exportar Backup Completo",
     importBackup: "Restaurar Backup",
@@ -234,7 +234,7 @@ const pt = {
   onboarding: {
     welcomeTitle: "Bem-vindo ao OpenLingo!",
     welcomeSub:
-      "Aprenda idiomas offline com lições curtas, histórias e prática de fala.",
+      "Escolha um idioma e descubra seu nível. A IA cria lições, histórias e práticas para o seu objetivo.",
     pickCourse: "Qual idioma você quer aprender?",
     pickGoal: "Escolha sua meta diária",
     startBtn: "Começar a aprender",
@@ -334,7 +334,7 @@ const en: typeof pt = {
   },
   stories: {
     title: "Interactive Stories",
-    subtitle: "Multi-character local neural voiced dialogues with comprehension checks.",
+    subtitle: "Stories generated at your level with narration and comprehension questions.",
     minutes: "min",
     completed: "Completed",
     startStory: "Read & Listen",
@@ -377,7 +377,7 @@ const en: typeof pt = {
     vocabFilterMastered: "Mastered",
     mixTitle: "Daily Mix & Endless Practice",
     mixSub:
-      "Adaptive offline sessions blending your mistakes, FSRS cards, and course challenges.",
+      "AI generates practice at your level using recent mistakes and vocabulary due for review.",
     mixSmart: "Smart Mix",
     mixListening: "Listening Focus",
     mixSpeaking: "Speaking Focus",
@@ -431,8 +431,8 @@ const en: typeof pt = {
   profile: {
     heatmap: "84-Day Activity Heatmap",
     achievements: "Achievements",
-    customCourseTitle: "Community Courses & Local Backup",
-    importCourse: "Import Course (.json)",
+    customCourseTitle: "Languages and local backup",
+    importCourse: "Import language (.json)",
     downloadTemplate: "Download JSON Template",
     exportBackup: "Export Full Backup",
     importBackup: "Restore Backup",
@@ -467,7 +467,7 @@ const en: typeof pt = {
   onboarding: {
     welcomeTitle: "Welcome to OpenLingo!",
     welcomeSub:
-      "Learn languages offline with short lessons, stories, and speaking practice.",
+      "Choose a language and find your level. AI creates lessons, stories and practice for your goal.",
     pickCourse: "Which language do you want to learn?",
     pickGoal: "Choose your daily goal",
     startBtn: "Start learning",

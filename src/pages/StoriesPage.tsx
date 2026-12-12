@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useState } from "react";
+import { api } from "../lib/tauri";
 import { motion } from "framer-motion";
 import {
   CharacterAvatar,
@@ -51,7 +52,8 @@ function extractStoryCast(story: Story): CastMember[] {
 }
 
 export const StoriesPage: React.FC = () => {
-  const { boot, startStory } = useAppStore();
+  const { boot, startStory, refresh, showToast, setTab } = useAppStore();
+  const [busy, setBusy] = useState(false);
   if (!boot) return null;
 
   const { profile, active_course, story_progress } = boot;
@@ -61,16 +63,21 @@ export const StoriesPage: React.FC = () => {
     story_progress.filter((s) => s.completed_count > 0).map((s) => s.story_id)
   );
 
-  const stories = active_course.units
-    .map((u) => ({ unit: u, story: u.story }))
-    .filter(
-      (x): x is { unit: typeof x.unit; story: NonNullable<typeof x.story> } =>
-        Boolean(x.story)
-    );
-
-  const completedCount = stories.filter(({ story }) =>
-    doneIds.has(story.id)
-  ).length;
+  const stories = boot.tutor.stories;
+  const canGenerate = boot.tutor.completed > 0 && boot.tutor.configured;
+  const generate = async () => {
+    if (!canGenerate) return setTab("learn");
+    setBusy(true);
+    try {
+      await api.prepareLesson(active_course.id, boot.tutor.goal, "story");
+      await refresh();
+    } catch (e) {
+      showToast(String(e), "warn");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const completedCount = stories.filter(story => doneIds.has(story.id)).length;
   const allStoriesDone = stories.length > 0 && completedCount === stories.length;
 
   return (
@@ -101,6 +108,12 @@ export const StoriesPage: React.FC = () => {
         }
       />
 
+      <button type="button" onClick={generate} disabled={busy}
+        className="btn-tactile btn-primary px-5 py-3 font-bold self-start">
+        {!canGenerate ? (isPt ? "Preparar minha trilha" : "Set up my learning path")
+          : busy ? (isPt ? "Gerando história…" : "Generating story…")
+          : (isPt ? "Gerar história" : "Generate story") + " · " + boot.tutor.level}
+      </button>
       {stories.length === 0 ? (
         <div className="card-surface p-8 flex flex-col items-center text-center gap-3.5">
           <PicoMascot
@@ -115,8 +128,8 @@ export const StoriesPage: React.FC = () => {
           </h3>
           <p className="text-sm font-medium text-[var(--ink-muted)] max-w-sm leading-relaxed">
             {isPt
-              ? "Explore outros idiomas na aba Aprender ou importe um curso personalizado para liberar novas histórias interativas."
-              : "Switch languages in the Learn tab or import a custom course to unlock interactive stories."}
+              ? "Depois do teste de nível, gere uma história com perguntas sobre o que você leu."
+              : "After placement, generate a story with questions about what you read."}
           </p>
         </div>
       ) : (
@@ -126,7 +139,7 @@ export const StoriesPage: React.FC = () => {
           animate="animate"
           className="grid grid-cols-1 sm:grid-cols-2 gap-4"
         >
-          {stories.map(({ unit, story }) => {
+          {stories.map((story) => {
             const isDone = doneIds.has(story.id);
             const cast = extractStoryCast(story);
 
@@ -152,7 +165,7 @@ export const StoriesPage: React.FC = () => {
                         <div className="inline-flex items-center gap-1.5">
                           <FlagBadge code={active_course.flag} size={15} />
                           <span className="text-xs font-bold text-[var(--cobalt-ink)]">
-                            {t.learn.unit} {unit.number}
+                            {isPt ? active_course.title_pt : active_course.title_en}
                           </span>
                         </div>
                         <h3 className="font-display text-xl font-bold leading-snug mt-0.5 line-clamp-2 text-[var(--ink)]">

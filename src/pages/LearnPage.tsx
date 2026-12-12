@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { buildAdaptiveMixLesson, buildUnitJumpExam } from "../lib/adaptiveMix";
+import { TutorPage } from "./TutorPage";
 import { speakText, stopSpeaking } from "../lib/audio";
 import { sfx } from "../lib/sfx";
 import { api } from "../lib/tauri";
@@ -29,7 +29,6 @@ import {
   EmblemIcon,
   FlagBadge,
   HeartIcon,
-  InfinityIcon,
   LightbulbIcon,
   LockIcon,
   PlayIcon,
@@ -163,7 +162,6 @@ export const LearnPage: React.FC = () => {
     legendaryDone: boolean;
     theme: FlatThemePair;
   } | null>(null);
-  const [jumpTargetUnit, setJumpTargetUnit] = useState<Unit | null>(null);
   const [sectionSelection, setSectionSelection] = useState<{
     courseId: string;
     sectionId: number;
@@ -181,7 +179,6 @@ export const LearnPage: React.FC = () => {
   const speakSeqRef = useRef(0);
   const pendingChests = useRef(new Set<string>());
   const currentNodeRef = useRef<HTMLButtonElement>(null);
-  const launchingMix = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -235,7 +232,7 @@ export const LearnPage: React.FC = () => {
     [boot?.story_progress]
   );
 
-  const { allLessons, firstUncompletedId, unlockedIds } = useMemo(() => {
+  const { firstUncompletedId, unlockedIds } = useMemo(() => {
     const units = activeCourse?.units ?? [];
     const lessons = units.flatMap((u) => u.lessons);
     const firstUnc =
@@ -252,20 +249,17 @@ export const LearnPage: React.FC = () => {
       }
     }
     return {
-      allLessons: lessons,
       firstUncompletedId: firstUnc,
       unlockedIds: unlocked,
     };
   }, [activeCourse, progressMap]);
 
-  const { sections, currentActiveSectionId, courseUnitIndexMap } =
+  const { sections, currentActiveSectionId } =
     useMemo(() => {
       const units = activeCourse?.units ?? [];
-      const unitIdxMap = new Map<string, number>();
       const map = new Map<number, SectionGroup>();
 
-      units.forEach((u, idx) => {
-        unitIdxMap.set(u.id, idx);
+      units.forEach((u) => {
         const secId = u.section ?? 1;
         const rawTitle = (
           (isPt ? u.section_title_pt : u.section_title_en) || ""
@@ -318,7 +312,6 @@ export const LearnPage: React.FC = () => {
       return {
         sections: list,
         currentActiveSectionId: activeSec,
-        courseUnitIndexMap: unitIdxMap,
       };
     }, [
       activeCourse,
@@ -345,8 +338,6 @@ export const LearnPage: React.FC = () => {
       ? activeSection?.units ?? active_course.units
       : active_course.units;
 
-  const isCourseComplete = allLessons.length > 0 && firstUncompletedId === null;
-
   const isLessonCompleted = (lessonId: string): boolean =>
     (progressMap.get(lessonId)?.completed_count ?? 0) > 0;
 
@@ -360,49 +351,7 @@ export const LearnPage: React.FC = () => {
     }
     sfx.tap();
     setSelectedLesson(null);
-    setJumpTargetUnit(null);
-    startLesson(lesson, isLegendary);
-  };
-
-  const handleLaunchFluencyLoop = async () => {
-    if (hasNoHearts) {
-      sfx.wrong();
-      showToast(t.learn.noHeartsTitle);
-      return;
-    }
-    if (launchingMix.current) return;
-    launchingMix.current = true;
-    try {
-      const [mistakes, vocabCards] = await Promise.all([
-        api.getMistakes(active_course.id),
-        api.getAllVocab(active_course.id),
-      ]);
-      const state = useAppStore.getState();
-      if (state.activeTab !== "learn" || state.boot?.active_course.id !== active_course.id || state.activeLesson) return;
-      const mixLesson = buildAdaptiveMixLesson({
-        course: active_course,
-        mode: "smart",
-        isPt,
-        lessonProgress: boot.lesson_progress,
-        mistakes,
-        vocabCards,
-      });
-      if (!mixLesson || mixLesson.exercises.length === 0) {
-        sfx.wrong();
-        showToast(
-          isPt
-            ? "Nenhum exercício disponível neste curso ainda."
-            : "No exercises available in this course yet."
-        );
-        return;
-      }
-      sfx.tap();
-      startLesson(mixLesson, false);
-    } catch (error) {
-      showToast(String(error), "warn");
-    } finally {
-      launchingMix.current = false;
-    }
+    startLesson({ ...lesson, id: `replay_${lesson.id}` }, isLegendary);
   };
 
   const handleSwitchCourse = async (courseId: string) => {
@@ -413,7 +362,6 @@ export const LearnPage: React.FC = () => {
     stopSpeaking();
     setGuideUnit(null);
     setSelectedLesson(null);
-    setJumpTargetUnit(null);
     setSectionSelection(null);
     try {
       await switchCourse(courseId);
@@ -649,34 +597,13 @@ export const LearnPage: React.FC = () => {
         </div>
       )}
 
-      {/* Empty-Course Graceful Fallback */}
-      {active_course.units.length === 0 && (
-        <div className="card-surface p-8 flex flex-col items-center text-center gap-3.5">
-          <PicoMascot
-            mood="thinking"
-            accessory={profile.mascot_accessory}
-            size="md"
-          />
-          <h2 className="font-display text-2xl font-bold text-[var(--ink)]">
-            {isPt
-              ? "Este curso ainda não possui unidades"
-              : "This course has no units yet"}
-          </h2>
-          <p className="text-sm font-medium text-[var(--ink-muted)] max-w-md leading-relaxed">
-            {isPt
-              ? "Selecione outro idioma acima ou importe um pacote de curso personalizado no seu Perfil."
-              : "Pick another language above or import a custom course pack from your Profile."}
-          </p>
-        </div>
-      )}
+      <TutorPage />
+      {visibleUnits.length > 0 && <h2 className="font-display text-xl font-bold">
+        {isPt ? "Práticas recentes" : "Recent practice"}
+      </h2>}
 
       {/* Units & Winding S-Curve Learning Trail */}
       {visibleUnits.map((unit) => {
-        const courseUnitIdx = courseUnitIndexMap.get(unit.id) ?? 0;
-        const isUnitLocked =
-          courseUnitIdx > 0 &&
-          unit.lessons.length > 0 &&
-          !unlockedIds.has(unit.lessons[0].id);
         const unitTheme = resolveFlatUnitTheme(
           unit.theme_color || active_course.accent_color
         );
@@ -808,20 +735,6 @@ export const LearnPage: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0">
-                  {isUnitLocked && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        sfx.tap();
-                        setJumpTargetUnit(unit);
-                      }}
-                      className="btn-tactile btn-gold shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-bold text-sm"
-                    >
-                      <ZapIcon size={15} filled />
-                      <span>{t.learn.jumpUnitBtn}</span>
-                    </button>
-                  )}
-
                   <button
                     type="button"
                     onClick={() => {
@@ -1276,136 +1189,6 @@ export const LearnPage: React.FC = () => {
           </section>
         );
       })}
-
-      {/* Endless Fluency Loop Footer Card */}
-      {active_course.units.length > 0 && (
-        <section className="card-surface border-b-[3px] border-b-[var(--border-strong)] p-5 sm:p-6 flex flex-col gap-4">
-          {isCourseComplete && (
-            <FlatBadge tone="gold" className="self-start">
-              <CrownIcon size={14} filled />
-              <span>{t.learn.courseCompleteBanner}</span>
-            </FlatBadge>
-          )}
-
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-start sm:items-center gap-4">
-              <div className="icon-plinth w-16 h-16 rounded-2xl bg-[var(--teal-soft)] border border-[var(--teal)]/30 flex items-center justify-center shrink-0">
-                <EmblemIcon
-                  name="brain_fsrs"
-                  size={40}
-                  className="drop-shadow-[0_2px_2px_rgba(0,0,0,0.16)]"
-                />
-              </div>
-              <div className="min-w-0">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--teal-soft)] text-xs font-bold text-[var(--teal-ink)]">
-                  <InfinityIcon size={14} filled />
-                  <span>
-                    {active_course.cefr_range || t.learn.sectionBadge}
-                  </span>
-                </div>
-                <h3 className="font-display text-xl sm:text-2xl font-bold text-[var(--ink)] leading-tight mt-0.5">
-                  {t.learn.fluencyLoopTitle}
-                </h3>
-                <p className="text-sm font-medium text-[var(--ink-muted)] mt-1 leading-relaxed max-w-xl">
-                  {t.learn.fluencyLoopDesc}
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleLaunchFluencyLoop}
-              className="btn-tactile btn-primary shrink-0 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-display font-bold text-sm sm:text-base"
-            >
-              <PlayIcon size={16} filled />
-              <span>{t.learn.fluencyLoopBtn}</span>
-              <ChevronRightIcon size={16} />
-            </button>
-          </div>
-        </section>
-      )}
-
-      {/* Unit Jump Placement Exam Confirmation Modal */}
-      <ModalShell
-        open={Boolean(jumpTargetUnit)}
-        onClose={() => setJumpTargetUnit(null)}
-        maxWidth="max-w-sm"
-      >
-        {jumpTargetUnit && (
-          <div className="flex flex-col gap-5">
-            <div className="flex items-start justify-between gap-3 pb-4 border-b border-[var(--border)]">
-              <div className="flex items-center gap-3.5">
-                <div className="icon-plinth w-14 h-14 rounded-2xl bg-[var(--mango-soft)] border border-[var(--mango)]/35 flex items-center justify-center shrink-0">
-                  <EmblemIcon
-                    name="trophy"
-                    size={36}
-                    className="drop-shadow-[0_2px_2px_rgba(0,0,0,0.16)]"
-                  />
-                </div>
-                <div>
-                  <FlatBadge tone="gold">
-                    <ZapIcon size={11} filled />
-                    <span>
-                      {t.learn.unit} {jumpTargetUnit.number}
-                      {jumpTargetUnit.cefr ? ` · ${jumpTargetUnit.cefr}` : ""}
-                    </span>
-                  </FlatBadge>
-                  <h3 className="font-display text-xl font-bold leading-tight mt-1.5">
-                    {isPt ? jumpTargetUnit.title_pt : jumpTargetUnit.title_en}
-                  </h3>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                aria-label={isPt ? "Fechar" : "Close"}
-                onClick={() => setJumpTargetUnit(null)}
-                className="btn-secondary p-1.5 rounded-lg"
-              >
-                <XIcon size={18} />
-              </button>
-            </div>
-
-            <div className="card-subtle p-4 border-l-4 border-l-[var(--mango)] text-sm font-medium text-[var(--ink-secondary)] leading-relaxed">
-              {t.learn.jumpUnitDesc}
-            </div>
-
-            {hasNoHearts && renderNoHeartsNotice(() => setJumpTargetUnit(null))}
-
-            <button
-              type="button"
-              disabled={hasNoHearts}
-              onClick={() => {
-                if (hasNoHearts) {
-                  sfx.wrong();
-                  showToast(t.learn.noHeartsTitle);
-                  return;
-                }
-                const examLesson = buildUnitJumpExam(
-                  active_course,
-                  jumpTargetUnit.number,
-                  isPt
-                );
-                if (!examLesson || examLesson.exercises.length === 0) {
-                  sfx.wrong();
-                  showToast(
-                    isPt
-                      ? "Não há exercícios suficientes para o teste de avanço."
-                      : "Not enough exercises available for this placement test."
-                  );
-                  return;
-                }
-                handleLaunchLesson(examLesson, false);
-              }}
-              className="btn-tactile btn-gold w-full py-3.5 px-5 rounded-xl font-display font-bold text-base inline-flex items-center justify-center gap-2"
-            >
-              <ZapIcon size={18} filled />
-              <span>{t.learn.jumpUnitBtn}</span>
-              <ChevronRightIcon size={18} />
-            </button>
-          </div>
-        )}
-      </ModalShell>
 
       {/* Lesson Launch Modal */}
       <ModalShell

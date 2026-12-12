@@ -205,7 +205,7 @@ pub struct Story {
     pub lines: Vec<StoryLine>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct StoryLine {
     pub id: String,
     pub kind: String, // "narration" | "dialogue" | "question" | "match"
@@ -239,36 +239,25 @@ pub struct CourseRegistry {
 }
 
 impl CourseRegistry {
-    pub fn add_tutor(&mut self) {
-        let mut course = self.builtin["en_from_pt"].clone();
-        course.id = crate::tutor::COURSE.into();
-        course.title_pt = "Inglês com IA".into();
-        course.title_en = "English with AI".into();
-        course.description_pt = "Teste de nível e lições adaptadas ao seu objetivo.".into();
-        course.description_en = "Placement test and lessons tailored to your goal.".into();
-        course.cefr_range = "A1 – C1".into();
-        course.units.clear();
-        self.order.insert(1, course.id.clone());
-        self.builtin.insert(course.id.clone(), course);
+    pub fn load_builtins() -> Result<Self, String> {
+        let courses: Vec<Course> =
+            serde_json::from_str(include_str!("../../courses/languages.json"))
+                .map_err(|e| e.to_string())?;
+        let order = courses.iter().map(|c| c.id.clone()).collect();
+        let builtin = courses.into_iter().map(|c| (c.id.clone(), c)).collect();
+        Ok(Self { builtin, order })
     }
 
-    pub fn load_builtins() -> Result<Self, String> {
-        let raw_packs = [
-            include_str!("../../courses/en_from_pt.json"),
-            include_str!("../../courses/es_from_pt.json"),
-            include_str!("../../courses/fr_from_pt.json"),
-            include_str!("../../courses/ja_from_pt.json"),
-        ];
-
-        let mut builtin = HashMap::new();
-        let mut order = Vec::new();
-        for raw in raw_packs {
-            let course: Course =
-                serde_json::from_str(raw).map_err(|e| format!("Invalid course JSON: {e}"))?;
-            order.push(course.id.clone());
-            builtin.insert(course.id.clone(), course);
-        }
-        Ok(Self { builtin, order })
+    // Imported packages describe a language pair. Their authored exercises never
+    // enter the adaptive path, even when restoring a legacy backup.
+    pub fn adaptive_import(mut course: Course) -> Course {
+        use sha2::{Digest, Sha256};
+        let key =
+            serde_json::to_vec(&(&course.id, &course.from_lang, &course.target_lang)).unwrap();
+        course.id = format!("ai_custom_{}", hex::encode(Sha256::digest(key)));
+        course.units.clear();
+        course.cefr_range = "A1 – C1".into();
+        course
     }
 
     pub fn validate_course_json(raw: &str) -> Result<Course, String> {
@@ -288,7 +277,14 @@ impl CourseRegistry {
         }
         if matches!(
             course.id.as_str(),
-            crate::tutor::COURSE | "en_from_pt" | "es_from_pt" | "fr_from_pt" | "ja_from_pt"
+            "ai_en_from_pt"
+                | "ai_es_from_pt"
+                | "ai_fr_from_pt"
+                | "ai_ja_from_pt"
+                | "en_from_pt"
+                | "es_from_pt"
+                | "fr_from_pt"
+                | "ja_from_pt"
         ) {
             return Err("Custom course ID is reserved for a bundled course".into());
         }
@@ -384,7 +380,7 @@ impl CourseRegistry {
         for (_cid, raw, _) in custom_raw {
             if let Ok(c) = serde_json::from_str::<Course>(raw) {
                 if !self.builtin.contains_key(&c.id) {
-                    out.push((c, true));
+                    out.push((Self::adaptive_import(c), true));
                 }
             }
         }
@@ -397,6 +393,7 @@ impl CourseRegistry {
         }
         for (_cid, raw, _) in custom_raw {
             if let Ok(c) = serde_json::from_str::<Course>(raw) {
+                let c = Self::adaptive_import(c);
                 if c.id == id {
                     return Some(c);
                 }
@@ -420,106 +417,28 @@ mod tests {
     }
 
     #[test]
-    fn all_embedded_courses_are_valid_and_complete() {
-        let reg = CourseRegistry::load_builtins().expect("load builtin courses");
-        let courses = reg.all_courses(&[]);
-        assert_eq!(courses.len(), 4);
-        let mut all_unit_ids = HashSet::new();
-        let mut all_lesson_ids = HashSet::new();
-        let mut all_exercise_ids = HashSet::new();
-        let mut all_story_ids = HashSet::new();
-        for (course, is_custom) in &courses {
-            assert!(!is_custom);
-            assert!(!course.units.is_empty());
-            for unit in &course.units {
-                assert!(!unit.id.trim().is_empty());
-                assert!(
-                    all_unit_ids.insert(unit.id.clone()),
-                    "Duplicate unit id '{}' in course '{}'",
-                    unit.id,
-                    course.id
-                );
-                assert!(unit.section >= 1);
-                assert!(!unit.cefr.trim().is_empty());
-                assert!(!unit.lessons.is_empty());
-                assert!(!unit.guidebook.key_phrases.is_empty());
-                if let Some(story) = &unit.story {
-                    assert!(!story.id.trim().is_empty());
-                    assert!(
-                        all_story_ids.insert(story.id.clone()),
-                        "Duplicate story id '{}' in course '{}'",
-                        story.id,
-                        course.id
-                    );
-                }
-                for lesson in &unit.lessons {
-                    assert!(!lesson.id.trim().is_empty());
-                    assert!(
-                        all_lesson_ids.insert(lesson.id.clone()),
-                        "Duplicate lesson id '{}' in course '{}'",
-                        lesson.id,
-                        course.id
-                    );
-                    assert!(
-                        lesson.exercises.len() >= 4,
-                        "Lesson {} in {} should have at least 4 exercises",
-                        lesson.id,
-                        course.id
-                    );
-                    for ex in &lesson.exercises {
-                        assert!(!ex.id.trim().is_empty());
-                        assert!(
-                            all_exercise_ids.insert(ex.id.clone()),
-                            "Duplicate exercise id '{}' in course '{}'",
-                            ex.id,
-                            course.id
-                        );
-                        assert!(
-                            !ex.prompt_pt.trim().is_empty() && !ex.prompt_en.trim().is_empty(),
-                            "Exercise {} in {} must have non-empty prompts",
-                            ex.id,
-                            course.id
-                        );
-                        match ex.kind.as_str() {
-                            "match_pairs" => {
-                                assert!(
-                                    !ex.pairs.is_empty()
-                                        && ex.pairs.iter().all(|p| !p.left.trim().is_empty()
-                                            && !p.right.trim().is_empty()),
-                                    "match_pairs exercise {} in {} must have non-empty pairs",
-                                    ex.id,
-                                    course.id
-                                );
-                            }
-                            "multiple_choice" | "listen_select" | "fill_blank"
-                            | "dialogue_complete" => {
-                                assert!(
-                                    !ex.options.is_empty(),
-                                    "Choice exercise {} in {} must have options",
-                                    ex.id,
-                                    course.id
-                                );
-                                assert!(
-                                    !ex.accepted_answers.is_empty()
-                                        && ex.accepted_answers.iter().all(|a| !a.trim().is_empty()),
-                                    "Choice exercise {} in {} must have accepted_answers",
-                                    ex.id,
-                                    course.id
-                                );
-                            }
-                            _ => {
-                                assert!(
-                                    !ex.accepted_answers.is_empty()
-                                        && ex.accepted_answers.iter().all(|a| !a.trim().is_empty()),
-                                    "Exercise {} in {} must have accepted_answers",
-                                    ex.id,
-                                    course.id
-                                );
-                            }
-                        }
-                    }
-                }
-            }
+    fn catalog_contains_only_language_metadata() {
+        let reg = CourseRegistry::load_builtins().unwrap();
+        let raw = include_str!("../../courses/custom_course_template.json");
+        let custom = vec![("custom_it_from_pt".into(), raw.to_string(), 0)];
+        let courses = reg.all_courses(&custom);
+        assert_eq!(courses.len(), 5);
+        assert_eq!(
+            courses
+                .iter()
+                .map(|(c, _)| &c.id)
+                .collect::<HashSet<_>>()
+                .len(),
+            5
+        );
+        for (course, _) in courses {
+            assert!(course.units.is_empty());
+            assert!(!course.target_lang.is_empty());
+            assert!(reg
+                .get_course(&course.id, &custom)
+                .unwrap()
+                .units
+                .is_empty());
         }
     }
 

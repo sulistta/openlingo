@@ -30,7 +30,8 @@ interface ProviderInput {
 export const api = {
   saveProvider: (input: ProviderInput) => invoke<void>("save_provider", { input }),
   providerModels: (input: ProviderInput) => invoke<string[]>("provider_models", { input }),
-  prepareEnglish: (goal: string) => invoke<void>("prepare_english", { goal }),
+  prepareLesson: (courseId: string, goal: string, mode: NonNullable<BootstrapState["tutor"]["mode"]> | "story") =>
+    invoke<void>("prepare_lesson", { courseId, goal, mode }),
   getBootstrapState: () => invoke<BootstrapState>("get_bootstrap_state"),
   setActiveCourse: (courseId: string) =>
     invoke<BootstrapState>("set_active_course", { courseId }),

@@ -19,7 +19,7 @@ export function TutorPage() {
     setBusy(true);
     setError("");
     try {
-      await api.prepareEnglish(goal.trim());
+      await api.prepareLesson(boot.active_course.id, goal.trim(), "smart");
       await refresh();
     } catch (e) {
       setError(String(e));
@@ -29,12 +29,12 @@ export function TutorPage() {
   };
 
   return (
-    <section className="card-surface max-w-2xl mx-auto p-5 sm:p-8 flex flex-col gap-5">
+    <section className="card-surface w-full max-w-2xl mx-auto p-5 sm:p-8 flex flex-col gap-5">
       <div className="flex items-center justify-between gap-3">
         <div>
           <p className="text-sm font-bold text-[var(--teal-ink)]">
-            {placement ? (pt ? "Inglês com IA" : "English with AI")
-              : (pt ? `Nível estimado · ${tutor.level}` : `Estimated level · ${tutor.level}`)}
+            {pt ? boot.active_course.title_pt : boot.active_course.title_en}
+            {!placement && (pt ? ` · Nível estimado ${tutor.level}` : ` · Estimated level ${tutor.level}`)}
           </p>
           <h1 className="font-display text-2xl sm:text-3xl font-bold mt-1">
             {placement ? (pt ? "Descubra seu ponto de partida" : "Find your starting point")
@@ -45,8 +45,8 @@ export function TutorPage() {
       </div>
       <p className="text-[var(--ink-muted)]">
         {placement
-          ? pt ? "Responda a 10 questões de leitura e uso do inglês. Os erros não custam vidas. A estimativa inicial muda conforme você pratica."
-            : "Answer 10 questions about reading and English usage. Mistakes cost no hearts. Your estimate changes as you practice."
+          ? pt ? "Responda a 10 questões de leitura e uso do idioma. Os erros não custam vidas. A estimativa inicial muda conforme você pratica."
+            : "Answer 10 questions about reading and language use. Mistakes cost no hearts. Your estimate changes as you practice."
           : pt ? "Seis questões por lição. Seus erros orientam a próxima prática."
             : "Six questions per lesson. Your mistakes guide the next practice."}
       </p>
@@ -57,7 +57,7 @@ export function TutorPage() {
         </div>
       )}
       <label className="font-bold flex flex-col gap-2">
-        {pt ? "Onde você quer usar o inglês?" : "Where do you want to use English?"}
+        {pt ? "Onde você quer usar este idioma?" : "Where do you want to use this language?"}
         <textarea
           className="rounded-xl border-2 border-[var(--border)] bg-[var(--surface)] p-3 font-medium"
           rows={3} maxLength={150} disabled={busy || !!ready}
@@ -76,8 +76,8 @@ export function TutorPage() {
       {!ready && <p className="text-sm text-[var(--ink-muted)]">
         {!tutor.configured
           ? pt ? "Salve o provedor e o modelo para gerar as questões." : "Save the provider and model to generate questions."
-          : pt ? "Ao gerar, seu objetivo, nível, tópicos de revisão e títulos recentes serão enviados ao modelo configurado. Evite dados pessoais."
-            : "Generation sends your goal, level, review topics and recent titles to the configured model. Avoid personal details."}
+          : pt ? "Ao gerar, seu objetivo, nível, vocabulário a revisar, tópicos e títulos recentes serão enviados ao modelo configurado. Evite dados pessoais."
+            : "Generation sends your goal, level, due vocabulary, review topics and recent titles to the configured model. Avoid personal details."}
       </p>}
       {error && <p role="alert" className="text-[var(--coral-ink)]">{pt ? "Falha na geração. " : "Generation failed. "}{error}</p>}
       <button className="btn-tactile btn-primary px-5 py-3 font-bold disabled:opacity-50"
