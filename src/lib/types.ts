@@ -114,6 +114,7 @@ export type ExerciseKind =
   | "dialogue_complete";
 
 export interface Exercise {
+  game?: GameKind | "pairs" | null;
   id: string;
   kind: ExerciseKind;
   prompt_pt: string;
@@ -302,6 +303,9 @@ export type GameCard = Pick<VocabItem, "word" | "translation">;
 export interface BootstrapState {
   tutor: {
     completed: number;
+    skills?: Record<string, {attempts: number; hits: number}>;
+    retained?: number | null;
+    ready?: boolean;
     level: string;
     review: string[];
     lesson: Lesson | null;

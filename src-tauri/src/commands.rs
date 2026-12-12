@@ -52,6 +52,8 @@ pub struct BootstrapState {
 
 #[derive(Debug, Deserialize)]
 pub struct CompleteLessonPayload {
+    #[serde(default)]
+    pub written_alternatives: Vec<usize>,
     pub course_id: String,
     pub lesson_id: String,
     pub base_xp: i64,
@@ -238,6 +240,7 @@ pub fn complete_lesson(
     check_lesson_data(&payload.vocab, &payload.mistakes)?;
     let db = state.db.lock().map_err(|_| "DB lock poisoned")?;
     db.complete_lesson(
+        &payload.written_alternatives,
         &payload.course_id,
         &payload.lesson_id,
         payload.base_xp,

@@ -156,6 +156,8 @@ pub struct ChoiceOption {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Exercise {
+    #[serde(default)]
+    pub game: Option<String>,
     pub id: String,
     /// "word_bank_translate" | "multiple_choice" | "listen_select" | "listen_type"
     /// | "speak_repeat" | "match_pairs" | "fill_blank" | "type_translate" | "dialogue_complete"
@@ -256,7 +258,7 @@ impl CourseRegistry {
             serde_json::to_vec(&(&course.id, &course.from_lang, &course.target_lang)).unwrap();
         course.id = format!("ai_custom_{}", hex::encode(Sha256::digest(key)));
         course.units.clear();
-        course.cefr_range = "A1 – C1".into();
+        course.cefr_range = "Pré-A1 – C2".into();
         course
     }
 

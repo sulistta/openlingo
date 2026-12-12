@@ -18,10 +18,11 @@ export interface GameSession {
 }
 
 // Preserve the original matching task every fourth lesson and on legacy exercises.
-export function lessonGame(id: string, pairs: {left: string; right: string}[]): GameSession | null {
+export function lessonGame(id: string, pairs: {left: string; right: string}[], preferred?: GameKind | "pairs" | null): GameSession | null {
   const number = /^ai_(\d+)_/.exec(id)?.[1];
   if (!number) return null;
-  const kind = gameKinds[(Number(number) - 1) % 4];
+  if (preferred === "pairs") return null;
+  const kind = preferred ?? gameKinds[(Number(number) - 1) % 4];
   if (!kind) return null;
   const cards = playable(pairs.map(({left, right}) => ({word: left, translation: right})), kind);
   return cards.length >= 2 ? { kind, cards } : null;

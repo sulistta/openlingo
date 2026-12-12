@@ -142,7 +142,7 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
   const t = getTranslations(profile?.ui_lang || "pt-BR");
   const isPt = profile?.ui_lang !== "en";
   const task = queue[index];
-  const game = task?.kind === "match_pairs" ? lessonGame(task.id, task.pairs) : null;
+  const game = task?.kind === "match_pairs" ? lessonGame(task.id, task.pairs, task.game) : null;
   const current = game ? { ...task, prompt_pt: games[game.kind].pt, prompt_en: games[game.kind].en,
     explanation_pt: "", explanation_en: "" } : task;
   const isRetry = Boolean(current && current.id.includes("_retry_"));
@@ -502,6 +502,8 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
           accuracy: acc,
           duration_secs: dur,
           is_legendary: isLegendary,
+          written_alternatives: queue.flatMap((item, i) =>
+            item.kind === "multiple_choice" && ["listen_type", "listen_select", "speak_repeat"].includes(lesson.exercises[i]?.kind) ? [i] : []),
           speech_exercises_done: speechDone,
           vocab,
           mistakes,

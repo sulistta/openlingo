@@ -827,6 +827,24 @@ export const LearnPage: React.FC = () => {
               </div>
             </div>
 
+            {unit.section === currentActiveSectionId && boot.tutor.skills && (
+              <details className="card-subtle rounded-xl p-4">
+                <summary className="cursor-pointer font-bold">{isPt ? "Competências e retenção" : "Skills and retention"}</summary>
+                <p className="text-sm mt-3">{isPt ? "Acertos de primeira nas últimas 20 tentativas de cada área" : "First-try successes in the last 20 attempts per area"}</p>
+                <ul className="grid sm:grid-cols-2 gap-x-6 gap-y-2 my-4 text-sm">
+                  {Object.entries(boot.tutor.skills).map(([key, stat]) => {
+                    const labels: Record<string,string> = {reading:"Leitura", grammar:"Gramática", dialogue:"Diálogos", writing:"Escrita", vocabulary:"Vocabulário", listening:"Escuta", speaking:"Fala"};
+                    return <li key={key} className="flex justify-between gap-2">
+                      <span className="capitalize">{isPt ? labels[key] : key}</span>
+                      <strong>{stat.attempts ? `${stat.hits}/${stat.attempts}` : isPt ? "Sem prática" : "No practice yet"}</strong>
+                    </li>;
+                  })}
+                </ul>
+                <p className="text-sm">{isPt ? "Na revisão final, recupere duas palavras estudadas há pelo menos 24 horas. Para avançar, acerte ambas e pelo menos 5 de 6 questões nas duas últimas lições." : "Recall two words studied at least 24 hours earlier. To advance, get both right and score at least 5/6 on each of the last two lessons."}</p>
+                <p className="mt-2 font-bold text-sm">{boot.tutor.retained != null && (isPt ? `Última revisão · ${boot.tutor.retained}/2 · ` : `Last recall · ${boot.tutor.retained}/2 · `)}
+                  {boot.tutor.ready ? (isPt ? "Revisão disponível na próxima etapa final" : "Recall ready for the next checkpoint") : (isPt ? "Aguardando palavras para revisão" : "Waiting for words to review")}</p>
+              </details>
+            )}
             {/* Winding S-Path Container */}
             <div
               className="relative w-full flex flex-col items-center overflow-x-clip"

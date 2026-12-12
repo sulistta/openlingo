@@ -11,7 +11,7 @@
     "asr_lang": "en",
     "flag": "en",
     "accent_color": "#0D9488",
-    "cefr_range": "A1 – C1",
+    "cefr_range": "Pré-A1 – C2",
     "units": []
   },
   {
@@ -26,7 +26,7 @@
     "asr_lang": "es",
     "flag": "es",
     "accent_color": "#E11D48",
-    "cefr_range": "A1 – C1",
+    "cefr_range": "Pré-A1 – C2",
     "units": []
   },
   {
@@ -41,7 +41,7 @@
     "asr_lang": "fr",
     "flag": "fr",
     "accent_color": "#4F46E5",
-    "cefr_range": "A1 – C1",
+    "cefr_range": "Pré-A1 – C2",
     "units": []
   },
   {
@@ -56,7 +56,7 @@
     "asr_lang": "ja",
     "flag": "ja",
     "accent_color": "#059669",
-    "cefr_range": "A1 – C1",
+    "cefr_range": "Pré-A1 – C2",
     "units": []
   }
 ]

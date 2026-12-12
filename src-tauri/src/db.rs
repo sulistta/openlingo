@@ -1211,6 +1211,7 @@ impl Db {
     #[allow(clippy::too_many_arguments)]
     pub fn complete_lesson(
         &self,
+        written_alternatives: &[usize],
         course_id: &str,
         lesson_id: &str,
         base_xp: i64,
@@ -1236,7 +1237,7 @@ impl Db {
 
             if lesson_id.strip_prefix("ai_").is_some_and(|id| id.parse::<u32>().is_ok()) {
                 let mut plan = self.plan(course_id)?;
-                plan.finish(lesson_id, &mistakes)?;
+                plan.finish_with_alternatives(lesson_id, &mistakes, written_alternatives)?;
                 self.save_plan(course_id,&plan)?;
             }
             let lesson_id = lesson_id.strip_prefix("replay_ai_").map(|n| format!("ai_{n}")).unwrap_or_else(|| lesson_id.to_string());
@@ -2785,6 +2786,7 @@ mod tests {
 
         let res = db
             .complete_lesson(
+                &[],
                 "en_from_pt",
                 "u1_l1",
                 25,
@@ -2946,6 +2948,7 @@ mod tests {
         let db = Db::open_in_memory().expect("open memory db");
         let res = db
             .complete_lesson(
+                &[],
                 "en_from_pt",
                 "u1_l1",
                 95,
@@ -2999,6 +3002,7 @@ mod tests {
         // Synthetic quick speech drill should NOT create a lesson_progress row
         let drill = db
             .complete_lesson(
+                &[],
                 "en_from_pt",
                 "en_from_pt_speech_drill",
                 20,
@@ -3018,7 +3022,18 @@ mod tests {
 
         // Legendary attempt below 80% accuracy must NOT grant legendary bonus or badge
         let failed_leg = db
-            .complete_lesson("en_from_pt", "u1_l1", 25, 60, 40, true, 0, vec![], vec![])
+            .complete_lesson(
+                &[],
+                "en_from_pt",
+                "u1_l1",
+                25,
+                60,
+                40,
+                true,
+                0,
+                vec![],
+                vec![],
+            )
             .expect("failed legendary attempt");
         assert_eq!(failed_leg.xp_awarded, 25);
         assert_eq!(failed_leg.gems_awarded, 10);
@@ -3028,7 +3043,18 @@ mod tests {
 
         // Legendary attempt at >= 80% accuracy grants bonus, 25 gems, and legendary_done
         let passed_leg = db
-            .complete_lesson("en_from_pt", "u1_l1", 25, 80, 40, true, 0, vec![], vec![])
+            .complete_lesson(
+                &[],
+                "en_from_pt",
+                "u1_l1",
+                25,
+                80,
+                40,
+                true,
+                0,
+                vec![],
+                vec![],
+            )
             .expect("passed legendary attempt");
         assert_eq!(passed_leg.xp_awarded, 45); // 25 + 20 legendary
         assert_eq!(passed_leg.gems_awarded, 25);
@@ -3159,8 +3185,19 @@ mod tests {
         // Advance via story (+1), legendary lesson (+1), and direct delta capped at target (25)
         db.complete_story("en_from_pt", "en_story_1", 35, "attempt1")
             .expect("complete story");
-        db.complete_lesson("en_from_pt", "u1_l1", 25, 90, 30, true, 0, vec![], vec![])
-            .expect("complete legendary");
+        db.complete_lesson(
+            &[],
+            "en_from_pt",
+            "u1_l1",
+            25,
+            90,
+            30,
+            true,
+            0,
+            vec![],
+            vec![],
+        )
+        .expect("complete legendary");
         let mc_mid = db.get_monthly_challenge().expect("mid monthly challenge");
         assert_eq!(mc_mid.progress, 2);
 
@@ -3210,6 +3247,7 @@ mod tests {
 
         // Populate progress across all 10 metrics
         db.complete_lesson(
+            &[],
             "en_from_pt",
             "en_u1_l1",
             100,
@@ -3234,6 +3272,7 @@ mod tests {
         // Add 4 more completions in en_from_pt so deep_courses = 1, total lessons >= 5
         for i in 0..4 {
             db.complete_lesson(
+                &[],
                 "en_from_pt",
                 &format!("en_u1_l{}", i + 2),
                 30,
@@ -3248,6 +3287,7 @@ mod tests {
         }
         // Start a 2nd course (es_from_pt) for polyglot started=2, deep=1 -> score 3 (tier 3)
         db.complete_lesson(
+            &[],
             "es_from_pt",
             "es_u1_l1",
             30,
@@ -3386,6 +3426,7 @@ mod tests {
         for synthetic_id in ["daily_mix_2026-01-01", "unit_jump_en_u2"] {
             let res = db
                 .complete_lesson(
+                    &[],
                     "en_from_pt",
                     synthetic_id,
                     25,

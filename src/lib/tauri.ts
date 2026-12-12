@@ -50,6 +50,7 @@ export const api = {
     accuracy: number;
     duration_secs: number;
     is_legendary: boolean;
+    written_alternatives?: number[];
     speech_exercises_done: number;
     vocab: {
       card_id: string;

@@ -138,6 +138,8 @@ const cards = [{ word: "soleil", translation: "sol" }, { word: "lune", translati
 
 it("rotates inline activities and preserves matching", () => {
   const pairs = cards.map(c => ({left: c.word, right: c.translation}));
+  expect(lessonGame("ai_1_5", pairs, "verdict")?.kind).toBe("verdict");
+  expect(lessonGame("ai_1_5", pairs, "pairs")).toBeNull();
   expect([1,2,3,4].map(n => lessonGame(`ai_${n}_5`, pairs)?.kind)).toEqual(["memory","letters","verdict",undefined]);
 });
 
@@ -188,7 +190,7 @@ it.each(["memory", "letters", "verdict"] as const)("plays %s, saves once and dis
   }
 }, 30000);
 
-it("starts at A1 without a goal or placement request", async () => {
+it("starts at Pre-A1 without a goal or placement request", async () => {
   const boot = {
     active_course: { id: "ai_en_from_pt", title_pt: "Inglês" },
     profile: { ui_lang: "pt-BR" },
