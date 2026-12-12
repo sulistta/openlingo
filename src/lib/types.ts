@@ -114,7 +114,7 @@ export type ExerciseKind =
   | "dialogue_complete";
 
 export interface Exercise {
-  game?: GameKind | "pairs" | null;
+  game?: GameKind | null;
   id: string;
   kind: ExerciseKind;
   prompt_pt: string;
@@ -310,9 +310,6 @@ export interface BootstrapState {
     review: string[];
     lesson: Lesson | null;
     mode: "smart" | "listening" | "speaking" | "review" | null;
-    games: Record<string, number>;
-    deck: { title: string; cards: GameCard[] } | null;
-    deck_number: number;
     stories: Story[];
     configured: boolean;
     provider: { base_url: string; model: string; has_key: boolean };

@@ -65,17 +65,6 @@ pub struct CompleteLessonPayload {
     pub mistakes: Vec<NewMistakeInput>,
 }
 
-#[derive(Debug, Deserialize)]
-pub struct UnlockUnitJumpPayload {
-    pub course_id: String,
-    pub lesson_ids_to_unlock: Vec<String>,
-    pub base_xp: i64,
-    pub accuracy: i64,
-    pub duration_secs: i64,
-    pub vocab: Vec<NewVocabInput>,
-    pub mistakes: Vec<NewMistakeInput>,
-}
-
 #[derive(Debug, Serialize)]
 pub struct PronunciationEvalResponse {
     pub feedback: PronunciationFeedback,
@@ -380,26 +369,6 @@ pub fn claim_monthly_challenge(
 ) -> Result<(i64, UserProfile), String> {
     let db = state.db.lock().map_err(|_| "DB lock poisoned")?;
     db.claim_monthly_challenge(&month_key)
-}
-
-#[tauri::command]
-pub fn unlock_unit_jump(
-    payload: UnlockUnitJumpPayload,
-    state: State<'_, AppState>,
-) -> Result<CompleteLessonResult, String> {
-    check_text(&payload.course_id, 128)?;
-    check_text_batch(&payload.lesson_ids_to_unlock, 2048, 192)?;
-    check_lesson_data(&payload.vocab, &payload.mistakes)?;
-    let db = state.db.lock().map_err(|_| "DB lock poisoned")?;
-    db.unlock_unit_jump(
-        &payload.course_id,
-        payload.lesson_ids_to_unlock,
-        payload.base_xp,
-        payload.accuracy,
-        payload.duration_secs,
-        payload.vocab,
-        payload.mistakes,
-    )
 }
 
 #[tauri::command]

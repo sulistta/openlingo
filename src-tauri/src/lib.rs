@@ -91,9 +91,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             tutor::prepare_lesson,
-            tutor::generate_deck,
             tutor::start_beginner,
-            tutor::finish_game,
             provider::save_provider,
             provider::provider_models,
             commands::get_bootstrap_state,
@@ -113,7 +111,6 @@ pub fn run() {
             commands::record_practice_xp,
             commands::claim_daily_quest,
             commands::claim_monthly_challenge,
-            commands::unlock_unit_jump,
             commands::buy_shop_item,
             commands::get_local_league,
             commands::download_model,

@@ -59,8 +59,6 @@ const pt = {
     lockedMsg: "Conclua a lição anterior para desbloquear.",
     tapToListen: "Toque para ouvir",
     sectionBadge: "Seção",
-    jumpUnitBtn: "Pular para esta Unidade",
-    jumpUnitDesc: "Teste de nivelamento (80%+ para desbloquear as anteriores).",
     backToCurrent: "Ir para lição atual",
     fluencyLoopTitle: "Ciclo de Fluência Infinito",
     fluencyLoopDesc:
@@ -293,8 +291,6 @@ const en: typeof pt = {
     lockedMsg: "Complete the previous lesson to unlock.",
     tapToListen: "Tap to listen",
     sectionBadge: "Section",
-    jumpUnitBtn: "Jump to this Unit",
-    jumpUnitDesc: "Placement test (80%+ to unlock earlier units).",
     backToCurrent: "Go to current lesson",
     fluencyLoopTitle: "Endless Fluency Loop",
     fluencyLoopDesc:

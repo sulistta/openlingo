@@ -3,7 +3,6 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AudioCacheStats,
   BootstrapState,
-  GameKind,
   CompleteLessonResult,
   CourseSummary,
   FsrsCardView,
@@ -32,9 +31,6 @@ export const api = {
   saveProvider: (input: ProviderInput) => invoke<void>("save_provider", { input }),
   providerModels: (input: ProviderInput) => invoke<string[]>("provider_models", { input }),
   startBeginner: (courseId: string) => invoke<void>("start_beginner", { courseId }),
-  generateDeck: (courseId: string) => invoke<void>("generate_deck", { courseId }),
-  finishGame: (courseId: string, source: string, kind: GameKind, score: number, missed: string[], secs: number) =>
-    invoke<number>("finish_game", { courseId, source, kind, score, missed, secs }),
   prepareLesson: (courseId: string, mode: NonNullable<BootstrapState["tutor"]["mode"]> | "story") =>
     invoke<void>("prepare_lesson", { courseId, mode }),
   getBootstrapState: () => invoke<BootstrapState>("get_bootstrap_state"),
@@ -104,29 +100,6 @@ export const api = {
 
   claimMonthlyChallenge: (monthKey: string) =>
     invoke<[number, UserProfile]>("claim_monthly_challenge", { monthKey }),
-
-  unlockUnitJump: (payload: {
-    course_id: string;
-    lesson_ids_to_unlock: string[];
-    base_xp: number;
-    accuracy: number;
-    duration_secs: number;
-    vocab: {
-      card_id: string;
-      word: string;
-      translation: string;
-      phonetic: string;
-      example_sentence: string;
-      example_translation: string;
-    }[];
-    mistakes: {
-      exercise_id: string;
-      prompt: string;
-      expected_answer: string;
-      user_answer: string;
-      exercise_json: string;
-    }[];
-  }) => invoke<CompleteLessonResult>("unlock_unit_jump", { payload }),
 
   buyShopItem: (itemId: string) =>
     invoke<UserProfile>("buy_shop_item", { itemId }),

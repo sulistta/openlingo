@@ -1,14 +1,12 @@
 import type { GameCard, GameKind } from "./types";
 import { randomShuffle } from "./utils";
 
-export const gameKinds: GameKind[] = ["memory", "letters", "verdict"];
-
 export const games = {
-  memory: { pt: "Memória", en: "Memory", icon: "brain_fsrs",
+  memory: { pt: "Memória", en: "Memory",
     tip: "Vire duas cartas e encontre a palavra e sua tradução.", help: "Flip two cards to pair each word with its translation." },
-  letters: { pt: "Letras embaralhadas", en: "Letter shuffle", icon: "pencil",
+  letters: { pt: "Letras embaralhadas", en: "Letter shuffle",
     tip: "Monte a palavra na ordem certa. Toque em uma letra para devolvê-la.", help: "Spell the word in order. Tap a chosen letter to return it." },
-  verdict: { pt: "Verdadeiro ou falso", en: "True or false", icon: "target_quest",
+  verdict: { pt: "Verdadeiro ou falso", en: "True or false",
     tip: "Decida se a tradução combina com a palavra.", help: "Decide whether the translation matches the word." },
 };
 
@@ -17,12 +15,7 @@ export interface GameSession {
   cards: GameCard[];
 }
 
-// Preserve the original matching task every fourth lesson and on legacy exercises.
-export function lessonGame(id: string, pairs: {left: string; right: string}[], preferred?: GameKind | "pairs" | null): GameSession | null {
-  const number = /^ai_(\d+)_/.exec(id)?.[1];
-  if (!number) return null;
-  if (preferred === "pairs") return null;
-  const kind = preferred ?? gameKinds[(Number(number) - 1) % 4];
+export function lessonGame(pairs: {left: string; right: string}[], kind?: GameKind | null): GameSession | null {
   if (!kind) return null;
   const cards = playable(pairs.map(({left, right}) => ({word: left, translation: right})), kind);
   return cards.length >= 2 ? { kind, cards } : null;

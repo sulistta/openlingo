@@ -11,7 +11,6 @@ import {
   STAGGER_ITEM,
 } from "../lib/motion";
 import { sfx } from "../lib/sfx";
-import { getUnitJumpUnlockIds } from "../lib/adaptiveMix";
 import { api, isTauri } from "../lib/tauri";
 import type { CompleteLessonResult, Exercise, Lesson } from "../lib/types";
 import { buildCourseGlossary } from "../lib/wordGlossary";
@@ -35,7 +34,6 @@ import {
 import { PicoMascot } from "./PicoMascot";
 import { FlatBadge, ProgressBar } from "./ui/Primitives";
 import {
-  AlertCircleIcon,
   BrainIcon,
   CheckCircleIcon,
   ClockIcon,
@@ -142,12 +140,11 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
   const t = getTranslations(profile?.ui_lang || "pt-BR");
   const isPt = profile?.ui_lang !== "en";
   const task = queue[index];
-  const game = task?.kind === "match_pairs" ? lessonGame(task.id, task.pairs, task.game) : null;
+  const game = task?.kind === "match_pairs" ? lessonGame(task.pairs, task.game) : null;
   const current = game ? { ...task, prompt_pt: games[game.kind].pt, prompt_en: games[game.kind].en,
     explanation_pt: "", explanation_en: "" } : task;
   const isRetry = Boolean(current && current.id.includes("_retry_"));
   const isComplete = Boolean(completeData);
-  const isUnitJump = lesson.id.startsWith("unit_jump_");
 
   useEffect(() => {
     return () => {
@@ -461,61 +458,34 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
       const acc = Math.round(
         (correctCount / Math.max(1, attemptCount + finalSkippedCount - unavailableCount.current)) * 100
       );
-      let result: CompleteLessonResult;
-      if (isUnitJump) {
-        const parsedUnit = Number(lesson.id.split("_").pop() || "2");
-        const targetUnitNumber =
-          Number.isFinite(parsedUnit) && parsedUnit > 0 ? parsedUnit : 2;
-        const { lessonIds, vocab } = getUnitJumpUnlockIds(
-          course,
-          targetUnitNumber
-        );
-        result = await api.unlockUnitJump({
-          course_id: course.id,
-          lesson_ids_to_unlock: lessonIds,
-          base_xp: lesson.xp_reward,
-          accuracy: acc,
-          duration_secs: dur,
-          vocab: vocab.map((v) => ({
-            card_id: `${course.id}:${v.word.toLowerCase()}`,
-            word: v.word,
-            translation: v.translation,
-            phonetic: v.phonetic,
-            example_sentence: v.example_sentence,
-            example_translation: v.example_translation,
-          })),
-          mistakes,
-        });
-      } else {
-        const vocab = lesson.vocab_items.map((v) => ({
-          card_id: `${course.id}:${v.word.toLowerCase()}`,
-          word: v.word,
-          translation: v.translation,
-          phonetic: v.phonetic,
-          example_sentence: v.example_sentence,
-          example_translation: v.example_translation,
-        }));
-        result = await api.completeLesson({
-          course_id: course.id,
-          lesson_id: lesson.id,
-          base_xp: lesson.xp_reward,
-          accuracy: acc,
-          duration_secs: dur,
-          is_legendary: isLegendary,
-          written_alternatives: queue.flatMap((item, i) =>
-            item.kind === "multiple_choice" && ["listen_type", "listen_select", "speak_repeat"].includes(lesson.exercises[i]?.kind) ? [i] : []),
-          speech_exercises_done: speechDone,
-          vocab,
-          mistakes,
-        });
-      }
+      const vocab = lesson.vocab_items.map((v) => ({
+        card_id: `${course.id}:${v.word.toLowerCase()}`,
+        word: v.word,
+        translation: v.translation,
+        phonetic: v.phonetic,
+        example_sentence: v.example_sentence,
+        example_translation: v.example_translation,
+      }));
+      const result = await api.completeLesson({
+        course_id: course.id,
+        lesson_id: lesson.id,
+        base_xp: lesson.xp_reward,
+        accuracy: acc,
+        duration_secs: dur,
+        is_legendary: isLegendary,
+        written_alternatives: queue.flatMap((item, i) =>
+          item.kind === "multiple_choice" && ["listen_type", "listen_select", "speak_repeat"].includes(lesson.exercises[i]?.kind) ? [i] : []),
+        speech_exercises_done: speechDone,
+        vocab,
+        mistakes,
+      });
       stopSpeaking();
       setElapsedSecs(dur);
       setSkippedCount(finalSkippedCount);
       setFeedback(null);
       setAnswer("");
       setReady(false);
-      if ((isLegendary || isUnitJump) && acc < 80) sfx.wrong();
+      if (isLegendary && acc < 80) sfx.wrong();
       else sfx.complete();
       setCompleteData(result);
       await refresh();
@@ -724,13 +694,10 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
     const acc = Math.round(
       (correctCount / Math.max(1, attemptCount + skippedCount - unavailableCount.current)) * 100
     );
-    const jumpPassed = isUnitJump && acc >= 80;
-    const jumpFailed = isUnitJump && acc < 80;
     const legendaryFailed = isLegendary && acc < 80;
-    const failed = jumpFailed || legendaryFailed;
     return (
       <div className="fixed inset-0 z-50 bg-[var(--bg)] flex flex-col items-center justify-center p-6 overflow-y-auto">
-        {!failed && (
+        {!legendaryFailed && (
           <ConfettiBurst
             triggerKey={`${lesson.id}_${completeData.xp_awarded}`}
           />
@@ -743,7 +710,7 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
           className="max-w-md w-full flex flex-col items-center text-center gap-6"
         >
           <PicoMascot
-            mood={failed ? "thinking" : "celebrate"}
+            mood={legendaryFailed ? "thinking" : "celebrate"}
             accessory={profile.mascot_accessory}
             size="xl"
           />
@@ -762,39 +729,6 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
               )}
             </p>
           </div>
-
-          {isUnitJump && (
-            <div
-              className={`w-full rounded-xl border px-4 py-3 flex items-center gap-3 text-left font-bold text-sm ${
-                jumpPassed
-                  ? "bg-[var(--success-soft)] border-[var(--success)]/35 text-[var(--success-ink)]"
-                  : "bg-[var(--mango-soft)] border-[var(--mango)]/35 text-[var(--mango-ink)]"
-              }`}
-            >
-              {jumpPassed ? (
-                <CheckCircleIcon
-                  size={20}
-                  filled
-                  className="text-[var(--success)] shrink-0"
-                />
-              ) : (
-                <AlertCircleIcon
-                  size={20}
-                  filled
-                  className="text-[var(--mango)] shrink-0"
-                />
-              )}
-              <span>
-                {jumpPassed
-                  ? isPt
-                    ? "Nivelamento aprovado! Unidades anteriores desbloqueadas."
-                    : "Placement passed! Earlier units unlocked."
-                  : isPt
-                  ? "Quase lá! Alcance 80% para desbloquear o salto."
-                  : "Almost there! Score 80%+ to unlock the jump."}
-              </span>
-            </div>
-          )}
 
           <motion.div
             variants={STAGGER_CONTAINER}

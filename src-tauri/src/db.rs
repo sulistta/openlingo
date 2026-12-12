@@ -1138,10 +1138,9 @@ impl Db {
         course_id: &str,
         vocab: Vec<NewVocabInput>,
         base_ts: i64,
-        stagger_days: bool,
     ) -> Result<usize, String> {
         let mut enrolled = 0;
-        for (idx, item) in vocab.into_iter().enumerate() {
+        for item in vocab {
             let exists: Option<String> = self
                 .conn
                 .query_row(
@@ -1152,11 +1151,6 @@ impl Db {
                 .optional()
                 .map_err(|e| e.to_string())?;
             if exists.is_none() {
-                let due_at = if stagger_days {
-                    base_ts + (((idx as i64 % 5) + 2) * 86_400)
-                } else {
-                    base_ts
-                };
                 self.conn
                     .execute(
                         "INSERT INTO fsrs_cards
@@ -1170,7 +1164,7 @@ impl Db {
                             item.phonetic,
                             item.example_sentence,
                             item.example_translation,
-                            due_at
+                            base_ts
                         ],
                     )
                     .map_err(|e| e.to_string())?;
@@ -1241,24 +1235,18 @@ impl Db {
                 self.save_plan(course_id,&plan)?;
             }
             let lesson_id = lesson_id.strip_prefix("replay_ai_").map(|n| format!("ai_{n}")).unwrap_or_else(|| lesson_id.to_string());
-            let is_synthetic = lesson_id.ends_with("_speech_drill")
-                || lesson_id.starts_with("daily_mix_")
-                || lesson_id.starts_with("unit_jump_");
-
-            if !is_synthetic {
-                self.conn
-                    .execute(
-                        "INSERT INTO lesson_progress (course_id, lesson_id, completed_count, best_accuracy, legendary_done, last_completed_at)
-                         VALUES (?1, ?2, 1, ?3, ?4, ?5)
-                         ON CONFLICT(course_id, lesson_id) DO UPDATE SET
-                            completed_count = completed_count + 1,
-                            best_accuracy = MAX(best_accuracy, excluded.best_accuracy),
-                            legendary_done = MAX(legendary_done, excluded.legendary_done),
-                            last_completed_at = excluded.last_completed_at",
-                        params![course_id, lesson_id, accuracy, if earned_legendary { 1 } else { 0 }, ts],
-                    )
-                    .map_err(|e| e.to_string())?;
-            }
+            self.conn
+                .execute(
+                    "INSERT INTO lesson_progress (course_id, lesson_id, completed_count, best_accuracy, legendary_done, last_completed_at)
+                     VALUES (?1, ?2, 1, ?3, ?4, ?5)
+                     ON CONFLICT(course_id, lesson_id) DO UPDATE SET
+                        completed_count = completed_count + 1,
+                        best_accuracy = MAX(best_accuracy, excluded.best_accuracy),
+                        legendary_done = MAX(legendary_done, excluded.legendary_done),
+                        last_completed_at = excluded.last_completed_at",
+                    params![course_id, lesson_id, accuracy, if earned_legendary { 1 } else { 0 }, ts],
+                )
+                .map_err(|e| e.to_string())?;
 
             self.conn
                 .execute(
@@ -1270,7 +1258,7 @@ impl Db {
             let (streak_days, streak_freeze_used) =
                 self.record_xp_and_streak(today, xp_awarded, 1, duration_secs.max(10))?;
 
-            if !is_synthetic && accuracy == 100 {
+            if accuracy == 100 {
                 self.advance_daily_quest(today, "perfect_lessons", 1)?;
             }
             if earned_legendary {
@@ -1280,99 +1268,8 @@ impl Db {
                 self.advance_daily_quest(today, "speech_or_review", speech_exercises_done)?;
             }
 
-            let enrolled = self.enroll_vocab_items(course_id, vocab, ts, false)?;
+            let enrolled = self.enroll_vocab_items(course_id, vocab, ts)?;
             self.insert_mistakes(course_id, &lesson_id, mistakes, ts)?;
-            self.recompute_achievements()?;
-
-            Ok(CompleteLessonResult {
-                xp_awarded,
-                double_xp_applied,
-                gems_awarded,
-                streak_days,
-                streak_freeze_used,
-                vocab_enrolled: enrolled,
-                profile: self.get_profile()?,
-            })
-        })
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn unlock_unit_jump(
-        &self,
-        course_id: &str,
-        lesson_ids_to_unlock: Vec<String>,
-        base_xp: i64,
-        accuracy: i64,
-        duration_secs: i64,
-        vocab: Vec<NewVocabInput>,
-        mistakes: Vec<NewMistakeInput>,
-    ) -> Result<CompleteLessonResult, String> {
-        validate_study_values(base_xp, accuracy, 0, duration_secs)?;
-        self.write_transaction(|| {
-            let today = Local::now().date_naive();
-            let profile = self.get_profile()?;
-            let ts = now_ts();
-            let double_xp_applied = profile.double_xp_until > ts;
-
-            if accuracy < 80 {
-                let raw_xp = (base_xp / 2).max(10);
-                let xp_awarded = if double_xp_applied { raw_xp * 2 } else { raw_xp };
-                let gems_awarded = 5;
-
-                self.conn
-                    .execute(
-                        "UPDATE user_profile SET xp = xp + ?1, gems = gems + ?2 WHERE id = 1",
-                        params![xp_awarded, gems_awarded],
-                    )
-                    .map_err(|e| e.to_string())?;
-
-                let (streak_days, streak_freeze_used) =
-                    self.record_xp_and_streak(today, xp_awarded, 0, duration_secs.max(10))?;
-                self.insert_mistakes(course_id, "unit_jump", mistakes, ts)?;
-                self.recompute_achievements()?;
-
-                return Ok(CompleteLessonResult {
-                    xp_awarded,
-                    double_xp_applied,
-                    gems_awarded,
-                    streak_days,
-                    streak_freeze_used,
-                    vocab_enrolled: 0,
-                    profile: self.get_profile()?,
-                });
-            }
-
-            let accuracy_bonus = accuracy_xp_bonus(accuracy);
-            let raw_xp = base_xp + accuracy_bonus;
-            let xp_awarded = if double_xp_applied { raw_xp * 2 } else { raw_xp };
-            let gems_awarded = 30;
-
-            for lid in &lesson_ids_to_unlock {
-                self.conn
-                    .execute(
-                        "INSERT INTO lesson_progress (course_id, lesson_id, completed_count, best_accuracy, legendary_done, last_completed_at)
-                         VALUES (?1, ?2, 1, ?3, 0, ?4)
-                         ON CONFLICT(course_id, lesson_id) DO UPDATE SET
-                            completed_count = MAX(completed_count, 1),
-                            best_accuracy = MAX(best_accuracy, excluded.best_accuracy),
-                            last_completed_at = excluded.last_completed_at",
-                        params![course_id, lid, accuracy, ts],
-                    )
-                    .map_err(|e| e.to_string())?;
-            }
-
-            self.conn
-                .execute(
-                    "UPDATE user_profile SET xp = xp + ?1, gems = gems + ?2 WHERE id = 1",
-                    params![xp_awarded, gems_awarded],
-                )
-                .map_err(|e| e.to_string())?;
-
-            let (streak_days, streak_freeze_used) =
-                self.record_xp_and_streak(today, xp_awarded, 1, duration_secs.max(10))?;
-            let enrolled = self.enroll_vocab_items(course_id, vocab, ts, true)?;
-            self.insert_mistakes(course_id, "unit_jump", mistakes, ts)?;
-            self.advance_monthly_challenge(today, 2)?;
             self.recompute_achievements()?;
 
             Ok(CompleteLessonResult {
@@ -1861,27 +1758,6 @@ impl Db {
             return self.get_profile();
         }
         self.write_transaction(|| self.apply_practice_xp(xp, speech_inc, secs))
-    }
-
-    pub fn finish_game(
-        &self,
-        course: &str,
-        source: &str,
-        kind: &str,
-        score: u8,
-        missed: Vec<String>,
-        secs: i64,
-    ) -> Result<i64, String> {
-        validate_study_values(0, score as i64, 0, secs)?;
-        self.write_transaction(|| {
-            let mut plan = self.plan(course)?;
-            let xp = plan.finish_game(source, kind, score, missed)?;
-            self.save_plan(course, &plan)?;
-            if xp > 0 {
-                self.apply_practice_xp(xp, 0, secs)?;
-            }
-            Ok(xp)
-        })
     }
 
     fn apply_practice_xp(
@@ -2996,29 +2872,8 @@ mod tests {
     }
 
     #[test]
-    fn complete_lesson_skips_progress_for_speech_drill_and_gates_legendary() {
+    fn complete_lesson_gates_legendary_rewards() {
         let db = Db::open_in_memory().expect("open memory db");
-
-        // Synthetic quick speech drill should NOT create a lesson_progress row
-        let drill = db
-            .complete_lesson(
-                &[],
-                "en_from_pt",
-                "en_from_pt_speech_drill",
-                20,
-                90,
-                45,
-                false,
-                3,
-                vec![],
-                vec![],
-            )
-            .expect("complete speech drill");
-        assert_eq!(drill.xp_awarded, 25); // 20 + 5 accuracy bonus
-        assert!(db
-            .get_lesson_progress("en_from_pt")
-            .expect("progress")
-            .is_empty());
 
         // Legendary attempt below 80% accuracy must NOT grant legendary bonus or badge
         let failed_leg = db
@@ -3343,119 +3198,5 @@ mod tests {
         assert_eq!(find_ach("polyglot").tier, 3); // started=2 + deep=1 = 3 >= 3
         assert_eq!(find_ach("fsrs_scholar").tier, 1); // 10 >= 10
         assert_eq!(find_ach("quest_hunter").tier, 1); // 1 >= 1
-    }
-
-    #[test]
-    fn unlock_unit_jump_requires_80_accuracy_and_staggers_vocab() {
-        let db = Db::open_in_memory().expect("open memory db");
-        let vocab: Vec<NewVocabInput> = (0..7)
-            .map(|i| NewVocabInput {
-                card_id: format!("en_from_pt:jump_{i}"),
-                word: format!("jump{i}"),
-                translation: format!("pulo{i}"),
-                phonetic: String::new(),
-                example_sentence: String::new(),
-                example_translation: String::new(),
-            })
-            .collect();
-
-        // Failing attempt (< 80%) awards consolation XP/gems, records mistakes, does NOT unlock lessons or vocab
-        let fail_res = db
-            .unlock_unit_jump(
-                "en_from_pt",
-                vec!["en_u1_l1".into(), "en_u1_l2".into()],
-                40,
-                75,
-                50,
-                vocab.clone(),
-                vec![NewMistakeInput {
-                    exercise_id: "j_ex1".into(),
-                    prompt: "Prompt".into(),
-                    expected_answer: "Answer".into(),
-                    user_answer: "Wrong".into(),
-                    exercise_json: "{}".into(),
-                }],
-            )
-            .expect("failed unit jump");
-        assert_eq!(fail_res.xp_awarded, 20);
-        assert_eq!(fail_res.gems_awarded, 5);
-        assert_eq!(fail_res.vocab_enrolled, 0);
-        assert!(db
-            .get_lesson_progress("en_from_pt")
-            .expect("prog")
-            .is_empty());
-        assert_eq!(db.get_mistakes("en_from_pt").expect("mistakes").len(), 1);
-        assert_eq!(db.get_monthly_challenge().expect("mc").progress, 0);
-
-        // Passing attempt (>= 80%) unlocks all lessons, staggers vocab across days 2..6, advances monthly +2
-        let pass_res = db
-            .unlock_unit_jump(
-                "en_from_pt",
-                vec!["en_u1_l1".into(), "en_u1_l2".into()],
-                40,
-                90,
-                60,
-                vocab,
-                vec![],
-            )
-            .expect("passed unit jump");
-        assert_eq!(pass_res.xp_awarded, 45); // 40 + 5 accuracy bonus
-        assert_eq!(pass_res.gems_awarded, 30);
-        assert_eq!(pass_res.vocab_enrolled, 7);
-
-        let prog = db.get_lesson_progress("en_from_pt").expect("prog");
-        assert_eq!(prog.len(), 2);
-        assert!(prog
-            .iter()
-            .all(|p| p.completed_count == 1 && p.best_accuracy == 90 && !p.legendary_done));
-
-        // Vocab should be staggered in the future (0 due immediately)
-        assert_eq!(db.count_due_fsrs("en_from_pt").expect("due"), 0);
-        let cards = db.get_all_vocab("en_from_pt").expect("all vocab");
-        assert_eq!(cards.len(), 7);
-        let min_due = cards.iter().map(|c| c.card.due_at).min().expect("min due");
-        let max_due = cards.iter().map(|c| c.card.due_at).max().expect("max due");
-        assert!(max_due - min_due == 4 * 86_400); // days 2..6 span 4 days
-        assert_eq!(db.get_monthly_challenge().expect("mc").progress, 2);
-    }
-
-    #[test]
-    fn complete_lesson_skips_progress_for_daily_mix_and_unit_jump() {
-        let db = Db::open_in_memory().expect("open memory db");
-
-        for synthetic_id in ["daily_mix_2026-01-01", "unit_jump_en_u2"] {
-            let res = db
-                .complete_lesson(
-                    &[],
-                    "en_from_pt",
-                    synthetic_id,
-                    25,
-                    100,
-                    30,
-                    false,
-                    0,
-                    vec![],
-                    vec![],
-                )
-                .expect("complete synthetic lesson");
-            assert_eq!(res.xp_awarded, 35);
-        }
-
-        assert!(db
-            .get_lesson_progress("en_from_pt")
-            .expect("progress")
-            .is_empty());
-
-        // Synthetic 100% lessons should not advance perfect_lessons quest
-        db.ensure_daily_quests("2026-01-02").expect("even day");
-        let today = today_iso();
-        if let Some(q) = db
-            .get_daily_quests()
-            .expect("quests")
-            .into_iter()
-            .find(|q| q.date_iso == today && q.metric == "perfect_lessons")
-        {
-            assert_eq!(q.progress, 0);
-        }
     }
 }

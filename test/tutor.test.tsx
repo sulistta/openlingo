@@ -25,9 +25,9 @@ it("generates once and launches a cached lesson even without the provider", asyn
   const boot = {
     active_course: { id: "ai_es_from_pt", title_pt: "Espanhol" },
     profile: { ui_lang: "pt-BR" },
-    tutor: { configured: true, completed: 1, level: "B1", review: ["Tempos verbais"], lesson: null },
+    tutor: { configured: true, completed: 0, level: "A1", review: [], lesson: null },
   } as BootstrapState;
-  const lesson = { id: "ai_1", title_pt: "Reunião" };
+  const lesson = { id: "ai_0", title_pt: "Nivelamento" };
   const prepared = { ...boot, tutor: { ...boot.tutor, configured: false, lesson } } as BootstrapState;
   const prepare = vi.spyOn(api, "prepareLesson").mockResolvedValue();
   vi.spyOn(api, "getBootstrapState").mockResolvedValue(prepared);
@@ -36,12 +36,10 @@ it("generates once and launches a cached lesson even without the provider", asyn
   const root = createRoot(host);
   try {
     act(() => root.render(<TutorPage />));
-    expect(host.textContent).toContain("B1");
-    expect(host.textContent).toContain("Tempos verbais");
-    await act(async () => host.querySelector("section > button")!.click());
+    await act(async () => host.querySelector<HTMLButtonElement>("section > button:last-child")!.click());
     expect(prepare).toHaveBeenCalledWith("ai_es_from_pt", "smart");
-    expect(host.querySelector("button")!.textContent).toBe("Começar");
-    act(() => host.querySelector("section > button")!.click());
+    expect(host.querySelector("section > button:last-child")!.textContent).toBe("Começar");
+    act(() => host.querySelector<HTMLButtonElement>("section > button:last-child")!.click());
     expect(useAppStore.getState().activeLesson?.lesson).toEqual(lesson);
     expect(prepare).toHaveBeenCalledTimes(1);
   } finally {
@@ -136,11 +134,10 @@ it("uses the active language for the main path, practice and stories", async () 
 
 const cards = [{ word: "soleil", translation: "sol" }, { word: "lune", translation: "lua" }];
 
-it("rotates inline activities and preserves matching", () => {
+it("uses the model-selected inline activity and preserves matching", () => {
   const pairs = cards.map(c => ({left: c.word, right: c.translation}));
-  expect(lessonGame("ai_1_5", pairs, "verdict")?.kind).toBe("verdict");
-  expect(lessonGame("ai_1_5", pairs, "pairs")).toBeNull();
-  expect([1,2,3,4].map(n => lessonGame(`ai_${n}_5`, pairs)?.kind)).toEqual(["memory","letters","verdict",undefined]);
+  expect(lessonGame(pairs, "verdict")?.kind).toBe("verdict");
+  expect(lessonGame(pairs)).toBeNull();
 });
 
 it("keeps shuffled letters and verdicts unambiguous", () => {
