@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MiniGame } from "../components/MiniGame";
+import { gameKinds, games, playable, type GameSession } from "../lib/games";
 import { TutorPage } from "./TutorPage";
 import { speakText, stopSpeaking } from "../lib/audio";
 import { sfx } from "../lib/sfx";
@@ -94,6 +96,16 @@ function buildBezierSegment(
 
 type TrailNode =
   | {
+      kind: "game";
+      key: string;
+      session: GameSession;
+      done: boolean;
+      reached: boolean;
+      offsetX: number;
+      cx: number;
+      cy: number;
+    }
+  | {
       kind: "lesson";
       key: string;
       lesson: Lesson;
@@ -154,6 +166,9 @@ export const LearnPage: React.FC = () => {
     setTab,
   } = useAppStore();
 
+  const [game, setGame] = useState<GameSession | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [generationError, setGenerationError] = useState("");
   const [guideUnit, setGuideUnit] = useState<Unit | null>(null);
   const [selectedLesson, setSelectedLesson] = useState<{
     lesson: Lesson;
@@ -321,6 +336,13 @@ export const LearnPage: React.FC = () => {
       t.learn.sectionBadge,
     ]);
 
+  useEffect(() => {
+    const node = currentNodeRef.current;
+    if (node && node.getBoundingClientRect().top > window.innerHeight - 120) {
+      node.scrollIntoView?.({ block: "center" });
+    }
+  }, [firstUncompletedId, activeCourse?.id]);
+
   if (!boot) return null;
 
   const { profile, active_course, courses, claimed_chests } = boot;
@@ -341,17 +363,57 @@ export const LearnPage: React.FC = () => {
   const isLessonCompleted = (lessonId: string): boolean =>
     (progressMap.get(lessonId)?.completed_count ?? 0) > 0;
 
+  const earnedChest = active_course.units.find(unit =>
+    unit.section !== activeSectionId && unit.chest_id &&
+    !claimed_chests.includes(unit.chest_id) && unit.lessons.length > 0 &&
+    unit.lessons.every(lesson => isLessonCompleted(lesson.id))
+  )?.chest_id;
+
   const hasNoHearts = !profile.zen_mode && profile.hearts <= 0;
 
-  const handleLaunchLesson = (lesson: Lesson, isLegendary: boolean) => {
+  const handleLaunchLesson = async (lesson: Lesson, isLegendary: boolean) => {
+    if (generating) return;
     if (hasNoHearts) {
       sfx.wrong();
       showToast(t.learn.noHeartsTitle);
       return;
     }
     sfx.tap();
-    setSelectedLesson(null);
-    startLesson({ ...lesson, id: `replay_${lesson.id}` }, isLegendary);
+    if (isLessonCompleted(lesson.id)) {
+      setSelectedLesson(null);
+      if (!lesson.exercises.length) {
+        showToast(isPt ? "Esta lição não está mais disponível." : "This lesson is no longer available.");
+        return;
+      }
+      startLesson({ ...lesson, id: `replay_${lesson.id}` }, isLegendary);
+      return;
+    }
+    if (boot.tutor.lesson?.id === lesson.id) {
+      setSelectedLesson(null);
+      startLesson(boot.tutor.lesson);
+      return;
+    }
+    if (!boot.tutor.configured) {
+      setSelectedLesson(null);
+      setTab("settings");
+      return;
+    }
+    setGenerating(true);
+    setGenerationError("");
+    try {
+      await api.prepareLesson(active_course.id, boot.tutor.goal, lesson.kind === "checkpoint" ? "review" : "smart");
+      await refresh();
+      const state = useAppStore.getState();
+      if (state.activeTab !== "learn" || state.boot?.active_course.id !== active_course.id) return;
+      const prepared = state.boot.tutor.lesson;
+      if (prepared?.id !== lesson.id) throw new Error(isPt ? "Atualize a trilha." : "Refresh the path.");
+      setSelectedLesson(null);
+      if (!state.activeLesson) startLesson(prepared);
+    } catch (e) {
+      setGenerationError(String(e));
+    } finally {
+      setGenerating(false);
+    }
   };
 
   const handleSwitchCourse = async (courseId: string) => {
@@ -473,7 +535,7 @@ export const LearnPage: React.FC = () => {
       sec.totalCount > 0 && sec.completedCount === sec.totalCount;
     return {
       id: String(sec.id),
-      label: `${t.learn.sectionBadge} ${sec.id}${sec.cefr ? ` · ${sec.cefr}` : ""}`,
+      label: `${t.learn.unit} ${sec.id}${sec.cefr ? ` · ${sec.cefr}` : ""}`,
       sublabel: sec.subtitle || undefined,
       badge: `${sec.completedCount}/${sec.totalCount}`,
       badgeTone: secComplete ? ("success" as const) : ("neutral" as const),
@@ -597,10 +659,15 @@ export const LearnPage: React.FC = () => {
         </div>
       )}
 
-      <TutorPage />
-      {visibleUnits.length > 0 && <h2 className="font-display text-xl font-bold">
-        {isPt ? "Práticas recentes" : "Recent practice"}
-      </h2>}
+      {earnedChest && (
+        <button type="button" disabled={!!claimingChestId}
+          className="btn-tactile btn-primary rounded-xl px-4 py-3 font-bold"
+          onClick={() => handleOpenChest(earnedChest)}>
+          {isPt ? "Resgatar baú da unidade concluída" : "Claim completed unit chest"}
+        </button>
+      )}
+      {boot.tutor.completed === 0 && <TutorPage />}
+      {game && <MiniGame session={game} onClose={() => setGame(null)} />}
 
       {/* Units & Winding S-Curve Learning Trail */}
       {visibleUnits.map((unit) => {
@@ -628,7 +695,7 @@ export const LearnPage: React.FC = () => {
         const trailNodes: TrailNode[] = [];
         let nodeIdx = 0;
 
-        for (const lesson of unit.lessons) {
+        for (const [slot, lesson] of unit.lessons.entries()) {
           const prog = progressMap.get(lesson.id);
           const completed = Boolean(prog && prog.completed_count > 0);
           const legendary = Boolean(prog?.legendary_done);
@@ -656,6 +723,21 @@ export const LearnPage: React.FC = () => {
             cy,
           });
           nodeIdx += 1;
+          if (slot < gameKinds.length) {
+            const preferred = gameKinds[slot];
+            const cards = lesson.vocab_items;
+            const kind = completed && playable(cards, preferred).length < 2 ? "memory" : preferred;
+            const key = `${lesson.id}_${kind}`;
+            const offsetX = PATH_OFFSETS[nodeIdx % PATH_OFFSETS.length];
+            trailNodes.push({
+              kind: "game", key, session: { source: lesson.id, cards, kind },
+              done: boot.tutor.games?.[key] !== undefined,
+              reached: completed && playable(cards, kind).length >= 2,
+              offsetX, cx: SVG_CENTER_X + offsetX,
+              cy: PATH_TOP_PAD + nodeIdx * NODE_SLOT_HEIGHT + NODE_BTN_SIZE / 2,
+            });
+            nodeIdx += 1;
+          }
         }
 
         if (unit.story) {
@@ -838,6 +920,36 @@ export const LearnPage: React.FC = () => {
               {trailNodes.map((node) => {
                 const isShaking = shakeId === node.key;
 
+                if (node.kind === "game") {
+                  const info = games[node.session.kind];
+                  const name = isPt ? info.pt : info.en;
+                  return (
+                    <div key={node.key} className="relative z-10 flex flex-col items-center" style={{height: NODE_SLOT_HEIGHT}}>
+                      <div className="relative flex flex-col items-center" style={{left: node.offsetX}}>
+                        <button type="button" aria-label={name} aria-disabled={!node.reached}
+                          onClick={() => {
+                            if (!node.reached) return triggerWobble(node.key, t.learn.lockedMsg);
+                            sfx.tap();
+                            setGame(node.session);
+                          }}
+                          style={{ "--node-lip": node.reached ? "var(--mango-lip)" : "var(--border-strong)" } as React.CSSProperties}
+                          className={`node-tactile relative flex items-center justify-center w-20 h-20 rounded-[26px] border-2 ${isShaking ? "animate-shake" : ""} ${node.reached ? "bg-[var(--mango-soft)] border-[var(--mango)]" : "bg-[var(--surface-subtle)] border-[var(--border)]"}`}>
+                          <EmblemIcon name={info.icon} size={36} className={!node.reached ? "grayscale opacity-50" : ""} />
+                          {(node.done || !node.reached) && <span className={`absolute -bottom-1 -right-1 rounded-full p-1.5 text-white ${node.done ? "bg-[var(--success)]" : "bg-[var(--ink-muted)]"}`}>
+                            {node.done ? <CheckIcon size={14} /> : <LockIcon size={14} />}
+                          </span>}
+                        </button>
+                        <span className="mt-3 px-2 py-1 text-xs font-bold rounded-xl bg-[var(--bg)] text-center">
+                          {name}
+                          <span className="block text-[var(--ink-muted)]">
+                            {node.done ? `${boot.tutor.games[node.key]}%` : (isPt ? "Minijogo" : "Mini-game")}
+                          </span>
+                        </span>
+                      </div>
+                    </div>
+                  );
+                }
+
                 if (node.kind === "lesson") {
                   const {
                     lesson,
@@ -926,6 +1038,7 @@ export const LearnPage: React.FC = () => {
                                   return;
                                 }
                                 sfx.tap();
+                                setGenerationError("");
                                 setSelectedLesson({
                                   lesson,
                                   completedCount,
@@ -1193,7 +1306,7 @@ export const LearnPage: React.FC = () => {
       {/* Lesson Launch Modal */}
       <ModalShell
         open={Boolean(selectedLesson)}
-        onClose={() => setSelectedLesson(null)}
+        onClose={() => { if (!generating) setSelectedLesson(null); }}
         maxWidth="max-w-sm"
       >
         {selectedLesson && (
@@ -1250,6 +1363,7 @@ export const LearnPage: React.FC = () => {
               <button
                 type="button"
                 aria-label={isPt ? "Fechar" : "Close"}
+                disabled={generating}
                 onClick={() => setSelectedLesson(null)}
                 className="btn-secondary p-1.5 rounded-lg"
               >
@@ -1262,7 +1376,7 @@ export const LearnPage: React.FC = () => {
               <div className="card-subtle px-3 py-3 border-b-2 border-b-[var(--border-strong)]/60 flex flex-col items-center text-center gap-0.5">
                 <span className="font-display text-lg font-bold text-[var(--ink)] tabular-nums">
                   <AnimatedCounter
-                    value={selectedLesson.lesson.exercises.length}
+                    value={selectedLesson.lesson.exercises.length || 6}
                     duration={0.35}
                   />
                 </span>
@@ -1324,11 +1438,15 @@ export const LearnPage: React.FC = () => {
 
             {hasNoHearts && renderNoHeartsNotice(() => setSelectedLesson(null))}
 
+            {generationError && <p role="alert" className="text-sm text-[var(--coral-ink)]">{generationError}</p>}
+            {!selectedLesson.completedCount && !!boot.tutor.review.length && <p className="card-subtle p-3 text-sm rounded-xl">
+              <strong>{isPt ? "Para revisar" : "To review"}</strong> · {boot.tutor.review.join(" · ")}
+            </p>}
             {/* Action Buttons */}
             <div className="flex flex-col gap-2.5">
               <button
                 type="button"
-                disabled={hasNoHearts}
+                disabled={hasNoHearts || generating}
                 onClick={() => handleLaunchLesson(selectedLesson.lesson, false)}
                 style={
                   hasNoHearts
@@ -1343,7 +1461,10 @@ export const LearnPage: React.FC = () => {
               >
                 <PlayIcon size={17} filled />
                 <span>
-                  {selectedLesson.completedCount > 0
+                  {generating ? (isPt ? "Preparando lição…" : "Preparing lesson…")
+                    : !selectedLesson.completedCount && !boot.tutor.lesson && !boot.tutor.configured
+                    ? (isPt ? "Configurar provedor" : "Configure provider")
+                    : selectedLesson.completedCount > 0
                     ? `${t.learn.practiceAgain} (+${selectedLesson.lesson.xp_reward} XP)`
                     : `${t.learn.start} (+${selectedLesson.lesson.xp_reward} XP)`}
                 </span>

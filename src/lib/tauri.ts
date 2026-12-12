@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AudioCacheStats,
   BootstrapState,
+  GameKind,
   CompleteLessonResult,
   CourseSummary,
   FsrsCardView,
@@ -30,6 +31,10 @@ interface ProviderInput {
 export const api = {
   saveProvider: (input: ProviderInput) => invoke<void>("save_provider", { input }),
   providerModels: (input: ProviderInput) => invoke<string[]>("provider_models", { input }),
+  setLearningGoal: (courseId: string, goal: string) => invoke<void>("set_learning_goal", { courseId, goal }),
+  generateDeck: (courseId: string) => invoke<void>("generate_deck", { courseId }),
+  finishGame: (courseId: string, source: string, kind: GameKind, score: number, missed: string[], secs: number) =>
+    invoke<number>("finish_game", { courseId, source, kind, score, missed, secs }),
   prepareLesson: (courseId: string, goal: string, mode: NonNullable<BootstrapState["tutor"]["mode"]> | "story") =>
     invoke<void>("prepare_lesson", { courseId, goal, mode }),
   getBootstrapState: () => invoke<BootstrapState>("get_bootstrap_state"),

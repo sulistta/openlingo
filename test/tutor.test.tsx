@@ -6,6 +6,8 @@ import { LearnPage } from "../src/pages/LearnPage";
 import { PracticePage } from "../src/pages/PracticePage";
 import { StoriesPage } from "../src/pages/StoriesPage";
 import languages from "../src-tauri/courses/languages.json";
+import { MiniGame } from "../src/components/MiniGame";
+import { playable, letters, verdicts } from "../src/lib/games";
 import { TutorPage } from "../src/pages/TutorPage";
 import { useAppStore } from "../src/store/useAppStore";
 import { api } from "../src/lib/tauri";
@@ -83,10 +85,15 @@ it("lists the selected provider's models and saves the choice without forwarding
 });
 
 it("uses the active language for the main path, practice and stories", async () => {
-  const french = languages.find(c => c.target_lang === "fr")!;
+  const french = { ...languages.find(c => c.target_lang === "fr")!, units: [{
+    id: "unit_1", number: 1, section: 1, title_pt: "Viagem", title_en: "Travel", cefr: "A2",
+    theme_color: "#2563EB", chest_id: "unit_chest_1", guidebook: { key_phrases: [], tips: [] },
+    lessons: [1,2,3,4].map(i => ({ id: `ai_${i}`, title_pt: `Etapa ${i}`, title_en: `Step ${i}`,
+      exercises: [], vocab_items: [], xp_reward: 20, kind: i === 4 ? "checkpoint" : "planned", icon: "chat" })),
+  }] };
   const boot = {
     active_course: french, courses: languages, profile: { ui_lang: "pt-BR", hearts: 5 },
-    lesson_progress: [], story_progress: [], claimed_chests: [],
+    lesson_progress: [{ lesson_id: "ai_1", completed_count: 1 }], story_progress: [], claimed_chests: [],
     tutor: { configured: true, completed: 2, level: "A2", goal: "Viagem", review: [], lesson: null, stories: [] },
   } as unknown as BootstrapState;
   const prepare = vi.spyOn(api, "prepareLesson").mockResolvedValue();
@@ -97,8 +104,19 @@ it("uses the active language for the main path, practice and stories", async () 
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   try {
+    await act(async () => root.render(<LearnPage />));
+    expect(host.textContent).not.toContain("Onde você quer usar este idioma?");
+    expect(host.querySelector('[aria-current="step"]')?.getAttribute("aria-label")).toBe("Etapa 2");
+    expect(host.querySelector('[aria-label="Etapa 3"]')?.getAttribute("aria-disabled")).toBe("true");
+    expect(host.textContent).toContain("Memória");
+    expect(host.textContent).toContain("Letras embaralhadas");
+    expect(host.textContent).toContain("Verdadeiro ou falso");
+    act(() => host.querySelector<HTMLButtonElement>('[aria-current="step"]')!.click());
+    const start = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(b => b.textContent?.includes("COMEÇAR"));
+    await act(async () => start!.click());
+    expect(prepare).toHaveBeenCalledWith(french.id, "Viagem", "smart");
     for (const [Page, label, mode] of [
-      [LearnPage, "Gerar próxima lição", "smart"],
+
       [PracticePage, "Foco em Escuta", "listening"],
       [PracticePage, "Foco em Fala", "speaking"],
       [PracticePage, "Revisão Geral", "review"],
@@ -114,4 +132,54 @@ it("uses the active language for the main path, practice and stories", async () 
     act(() => root.unmount());
     host.remove();
   }
+}, 30000);
+
+const cards = [{ word: "soleil", translation: "sol" }, { word: "lune", translation: "lua" }];
+
+it("keeps shuffled letters and verdicts unambiguous", () => {
+  expect(letters("a\u0301 b")).toEqual(["á", "b"]);
+  expect(playable([...cards, {word: "autre", translation: "Sol"}], "memory")).toEqual(cards);
+  expect(playable([{word: "人", translation: "pessoa"}], "letters")).toEqual([]);
+  const questions = verdicts(cards);
+  expect(questions.filter(c => c.correct)).toHaveLength(1);
+  for (const q of questions) expect(q.shown === q.translation).toBe(q.correct);
 });
+
+it.each(["memory", "letters", "verdict"] as const)("plays %s, saves once and displays the result", async kind => {
+  const boot = { active_course: { id: "ai_fr_from_pt" }, profile: {ui_lang: "pt-BR"} } as BootstrapState;
+  const save = vi.spyOn(api, "finishGame").mockResolvedValue(5);
+  vi.spyOn(Math, "random").mockReturnValue(0.999);
+  useAppStore.setState({ boot, refresh: vi.fn() });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  try {
+    act(() => root.render(<MiniGame session={{ source: "ai_1", kind, cards }} onClose={vi.fn()} />));
+    const click = (label: string) => {
+      const button = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+        .findLast(el => !el.disabled && el.textContent === label);
+      expect(button, label).toBeDefined();
+      act(() => button!.click());
+    };
+    if (kind === "memory") {
+      for (let i = 1; i <= 4; i++) {
+        act(() => document.querySelector<HTMLButtonElement>(`[aria-label="Carta ${i}"]`)!.click());
+      }
+    } else {
+      for (const [i, card] of cards.entries()) {
+        if (kind === "letters") {
+          for (const letter of card.word) click(letter);
+          click("Verificar");
+        } else click(i === 0 ? "Verdadeiro" : "Falso");
+        if (i === 0) click("Continuar");
+      }
+    }
+    const finish = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(b => b.textContent === "Ver resultado");
+    await act(async () => finish!.click());
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith("ai_fr_from_pt", "ai_1", kind, 100, [], expect.any(Number));
+    expect(document.body.textContent).toContain("+5 XP");
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+}, 30000);

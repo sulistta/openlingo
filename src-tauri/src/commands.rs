@@ -277,16 +277,8 @@ pub fn claim_chest(
     state: State<'_, AppState>,
 ) -> Result<(i64, UserProfile), String> {
     let db = state.db.lock().map_err(|_| "DB lock poisoned")?;
-    let course = state
-        .courses
-        .get_course(&course_id, &db.list_custom_courses()?)
-        .ok_or("Course not found")?;
-    if !course
-        .units
-        .iter()
-        .any(|unit| unit.chest_id.as_deref() == Some(&chest_id))
-    {
-        return Err("Chest not found".into());
+    if !db.plan(&course_id)?.chest_ready(&chest_id) {
+        return Err("Finish the unit before claiming its chest".into());
     }
     db.claim_chest(&course_id, &chest_id)
 }

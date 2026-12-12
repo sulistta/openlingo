@@ -1859,21 +1859,49 @@ impl Db {
         if xp == 0 {
             return self.get_profile();
         }
+        self.write_transaction(|| self.apply_practice_xp(xp, speech_inc, secs))
+    }
+
+    pub fn finish_game(
+        &self,
+        course: &str,
+        source: &str,
+        kind: &str,
+        score: u8,
+        missed: Vec<String>,
+        secs: i64,
+    ) -> Result<i64, String> {
+        validate_study_values(0, score as i64, 0, secs)?;
         self.write_transaction(|| {
-            let today = Local::now().date_naive();
-            self.conn
-                .execute(
-                    "UPDATE user_profile SET xp = xp + ?1 WHERE id = 1",
-                    params![xp],
-                )
-                .map_err(|e| e.to_string())?;
-            let _ = self.record_xp_and_streak(today, xp, 0, secs)?;
-            if speech_inc > 0 {
-                self.advance_daily_quest(today, "speech_or_review", speech_inc)?;
+            let mut plan = self.plan(course)?;
+            let xp = plan.finish_game(source, kind, score, missed)?;
+            self.save_plan(course, &plan)?;
+            if xp > 0 {
+                self.apply_practice_xp(xp, 0, secs)?;
             }
-            self.recompute_achievements()?;
-            self.get_profile()
+            Ok(xp)
         })
+    }
+
+    fn apply_practice_xp(
+        &self,
+        xp: i64,
+        speech_inc: i64,
+        secs: i64,
+    ) -> Result<UserProfile, String> {
+        let today = Local::now().date_naive();
+        self.conn
+            .execute(
+                "UPDATE user_profile SET xp = xp + ?1 WHERE id = 1",
+                params![xp],
+            )
+            .map_err(|e| e.to_string())?;
+        let _ = self.record_xp_and_streak(today, xp, 0, secs)?;
+        if speech_inc > 0 {
+            self.advance_daily_quest(today, "speech_or_review", speech_inc)?;
+        }
+        self.recompute_achievements()?;
+        self.get_profile()
     }
 
     pub fn buy_shop_item(&self, item_id: &str) -> Result<UserProfile, String> {

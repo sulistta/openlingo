@@ -91,6 +91,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             tutor::prepare_lesson,
+            tutor::generate_deck,
+            tutor::set_learning_goal,
+            tutor::finish_game,
             provider::save_provider,
             provider::provider_models,
             commands::get_bootstrap_state,

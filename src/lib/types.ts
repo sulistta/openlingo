@@ -296,6 +296,9 @@ export interface AudioCacheStats {
   total_bytes: number;
 }
 
+export type GameKind = "memory" | "letters" | "verdict";
+export type GameCard = Pick<VocabItem, "word" | "translation">;
+
 export interface BootstrapState {
   tutor: {
     goal: string;
@@ -304,6 +307,9 @@ export interface BootstrapState {
     review: string[];
     lesson: Lesson | null;
     mode: "smart" | "listening" | "speaking" | "review" | null;
+    games: Record<string, number>;
+    deck: { title: string; cards: GameCard[] } | null;
+    deck_number: number;
     stories: Story[];
     configured: boolean;
     provider: { base_url: string; model: string; has_key: boolean };
