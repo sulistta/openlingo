@@ -182,7 +182,7 @@ export function GameShelf({ onPlay, disabled }: { onPlay: (session: GameSession)
   return <section className="card-surface p-5 flex flex-col gap-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="font-display text-lg font-bold">{pt ? "Minijogos" : "Mini-games"} · {tutor.level}</h2>
-        <p className="text-sm text-[var(--ink-muted)]">{tutor.deck?.title ?? latest?.title_pt ?? (pt ? "Crie um baralho com seu objetivo e nível." : "Create a deck for your goal and level.")}</p>
+        <p className="text-sm text-[var(--ink-muted)]">{tutor.deck?.title ?? latest?.title_pt ?? (pt ? "Crie um baralho com seu nível atual." : "Create a deck for your current level.")}</p>
       </div>
       <button className="btn-secondary px-4 py-2 rounded-xl font-bold text-sm" disabled={busy || disabled || !tutor.configured} onClick={generate}>
         {busy ? (pt ? "Gerando…" : "Generating…") : (pt ? "Novo baralho com IA" : "New AI deck")}</button>

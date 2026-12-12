@@ -775,7 +775,7 @@ export const PracticePage: React.FC = () => {
     }
     setPreparing(mode);
     try {
-      await api.prepareLesson(course.id, boot.tutor.goal, mode);
+      await api.prepareLesson(course.id, mode);
       await refresh();
       const state = useAppStore.getState();
       if (state.activeTab === "practice" && state.boot?.active_course.id === course.id &&

@@ -234,7 +234,7 @@ const pt = {
   onboarding: {
     welcomeTitle: "Bem-vindo ao OpenLingo!",
     welcomeSub:
-      "Escolha um idioma e descubra seu nível. A IA cria lições, histórias e práticas para o seu objetivo.",
+      "Escolha um idioma e descubra seu nível. A IA cria lições, histórias e práticas no seu nível.",
     pickCourse: "Qual idioma você quer aprender?",
     pickGoal: "Escolha sua meta diária",
     startBtn: "Começar a aprender",
@@ -467,7 +467,7 @@ const en: typeof pt = {
   onboarding: {
     welcomeTitle: "Welcome to OpenLingo!",
     welcomeSub:
-      "Choose a language and find your level. AI creates lessons, stories and practice for your goal.",
+      "Choose a language and find your level. AI creates lessons, stories and practice at your level.",
     pickCourse: "Which language do you want to learn?",
     pickGoal: "Choose your daily goal",
     startBtn: "Start learning",

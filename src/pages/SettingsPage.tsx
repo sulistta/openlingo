@@ -130,26 +130,6 @@ export const SettingsPage: React.FC = () => {
         }
       />
 
-      {boot && <form key={boot.active_course.id} className="card-surface p-5 flex flex-col gap-3" onSubmit={async e => {
-        e.preventDefault();
-        const goal = String(new FormData(e.currentTarget).get("goal") ?? "").trim();
-        if (!goal) return;
-        try {
-          await api.setLearningGoal(boot.active_course.id, goal);
-          await refresh();
-          showToast(t.settings.savedToast, "success");
-        } catch (error) { showToast(String(error), "warn"); }
-      }}>
-        <label className="font-display text-lg font-bold" htmlFor="learning-goal">
-          {isPt ? "Objetivo de aprendizagem" : "Learning goal"} · {isPt ? boot.active_course.title_pt : boot.active_course.title_en}
-        </label>
-        <textarea id="learning-goal" required maxLength={150} rows={2} name="goal" defaultValue={boot.tutor.goal}
-          className="rounded-xl border-2 border-[var(--border)] p-3 bg-[var(--surface)]" />
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm text-[var(--ink-muted)]">{isPt ? "Vale para as próximas gerações." : "Applies to newly generated content."}</p>
-          <button type="submit" className="btn-tactile btn-primary px-5 py-2 text-sm font-bold">{t.settings.save}</button>
-        </div>
-      </form>}
       <section className="card-surface p-5"><ProviderSettings /></section>
 
       {/* Profile & Preferences Card */}

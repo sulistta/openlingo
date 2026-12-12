@@ -401,7 +401,7 @@ export const LearnPage: React.FC = () => {
     setGenerating(true);
     setGenerationError("");
     try {
-      await api.prepareLesson(active_course.id, boot.tutor.goal, lesson.kind === "checkpoint" ? "review" : "smart");
+      await api.prepareLesson(active_course.id, lesson.kind === "checkpoint" ? "review" : "smart");
       await refresh();
       const state = useAppStore.getState();
       if (state.activeTab !== "learn" || state.boot?.active_course.id !== active_course.id) return;

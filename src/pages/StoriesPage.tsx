@@ -69,7 +69,7 @@ export const StoriesPage: React.FC = () => {
     if (!canGenerate) return setTab("learn");
     setBusy(true);
     try {
-      await api.prepareLesson(active_course.id, boot.tutor.goal, "story");
+      await api.prepareLesson(active_course.id, "story");
       await refresh();
     } catch (e) {
       showToast(String(e), "warn");
@@ -128,8 +128,8 @@ export const StoriesPage: React.FC = () => {
           </h3>
           <p className="text-sm font-medium text-[var(--ink-muted)] max-w-sm leading-relaxed">
             {isPt
-              ? "Depois do teste de nível, gere uma história com perguntas sobre o que você leu."
-              : "After placement, generate a story with questions about what you read."}
+              ? "Depois de iniciar a trilha, gere uma história com perguntas sobre o que você leu."
+              : "After starting your path, generate a story with questions about what you read."}
           </p>
         </div>
       ) : (

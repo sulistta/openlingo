@@ -301,7 +301,6 @@ export type GameCard = Pick<VocabItem, "word" | "translation">;
 
 export interface BootstrapState {
   tutor: {
-    goal: string;
     completed: number;
     level: string;
     review: string[];

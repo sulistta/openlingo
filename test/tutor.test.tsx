@@ -25,7 +25,7 @@ it("generates once and launches a cached lesson even without the provider", asyn
   const boot = {
     active_course: { id: "ai_es_from_pt", title_pt: "Espanhol" },
     profile: { ui_lang: "pt-BR" },
-    tutor: { configured: true, completed: 1, goal: "Reuniões", level: "B1", review: ["Tempos verbais"], lesson: null },
+    tutor: { configured: true, completed: 1, level: "B1", review: ["Tempos verbais"], lesson: null },
   } as BootstrapState;
   const lesson = { id: "ai_1", title_pt: "Reunião" };
   const prepared = { ...boot, tutor: { ...boot.tutor, configured: false, lesson } } as BootstrapState;
@@ -39,7 +39,7 @@ it("generates once and launches a cached lesson even without the provider", asyn
     expect(host.textContent).toContain("B1");
     expect(host.textContent).toContain("Tempos verbais");
     await act(async () => host.querySelector("section > button")!.click());
-    expect(prepare).toHaveBeenCalledWith("ai_es_from_pt", "Reuniões", "smart");
+    expect(prepare).toHaveBeenCalledWith("ai_es_from_pt", "smart");
     expect(host.querySelector("button")!.textContent).toBe("Começar");
     act(() => host.querySelector("section > button")!.click());
     expect(useAppStore.getState().activeLesson?.lesson).toEqual(lesson);
@@ -53,7 +53,7 @@ it("lists the selected provider's models and saves the choice without forwarding
   const boot = {
     active_course: { id: "ai_es_from_pt", title_pt: "Espanhol" },
     profile: { ui_lang: "pt-BR" },
-    tutor: { configured: true, completed: 0, goal: "", review: [], lesson: null,
+    tutor: { configured: true, completed: 0, review: [], lesson: null,
       provider: { base_url: "https://api.openai.com/v1", model: "original", has_key: true } },
   } as BootstrapState;
   const list = vi.spyOn(api, "providerModels").mockResolvedValue(["local-chat"]);
@@ -94,7 +94,7 @@ it("uses the active language for the main path, practice and stories", async () 
   const boot = {
     active_course: french, courses: languages, profile: { ui_lang: "pt-BR", hearts: 5 },
     lesson_progress: [{ lesson_id: "ai_1", completed_count: 1 }], story_progress: [], claimed_chests: [],
-    tutor: { configured: true, completed: 2, level: "A2", goal: "Viagem", review: [], lesson: null, stories: [] },
+    tutor: { configured: true, completed: 2, level: "A2", review: [], lesson: null, stories: [] },
   } as unknown as BootstrapState;
   const prepare = vi.spyOn(api, "prepareLesson").mockResolvedValue();
   vi.spyOn(api, "getAllVocab").mockResolvedValue([]);
@@ -114,7 +114,7 @@ it("uses the active language for the main path, practice and stories", async () 
     act(() => host.querySelector<HTMLButtonElement>('[aria-current="step"]')!.click());
     const start = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(b => b.textContent?.includes("COMEÇAR"));
     await act(async () => start!.click());
-    expect(prepare).toHaveBeenCalledWith(french.id, "Viagem", "smart");
+    expect(prepare).toHaveBeenCalledWith(french.id, "smart");
     for (const [Page, label, mode] of [
 
       [PracticePage, "Foco em Escuta", "listening"],
@@ -126,7 +126,7 @@ it("uses the active language for the main path, practice and stories", async () 
       const button = [...host.querySelectorAll("button")].find(el => el.textContent?.includes(label));
       expect(button, label).toBeDefined();
       await act(async () => button!.click());
-      expect(prepare).toHaveBeenLastCalledWith(french.id, "Viagem", mode);
+      expect(prepare).toHaveBeenLastCalledWith(french.id, mode);
     }
   } finally {
     act(() => root.unmount());
@@ -183,3 +183,26 @@ it.each(["memory", "letters", "verdict"] as const)("plays %s, saves once and dis
     host.remove();
   }
 }, 30000);
+
+it("starts at A1 without a goal or placement request", async () => {
+  const boot = {
+    active_course: { id: "ai_en_from_pt", title_pt: "Inglês" },
+    profile: { ui_lang: "pt-BR" },
+    tutor: { configured: true, completed: 0, review: [], lesson: null },
+  } as BootstrapState;
+  const begin = vi.spyOn(api, "startBeginner").mockResolvedValue();
+  const prepare = vi.spyOn(api, "prepareLesson").mockResolvedValue();
+  useAppStore.setState({ boot, refresh: vi.fn() });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    act(() => root.render(<TutorPage />));
+    expect(host.querySelector("textarea")).toBeNull();
+    const button = [...host.querySelectorAll("button")].find(b => b.textContent === "Começar do zero");
+    await act(async () => button!.click());
+    expect(begin).toHaveBeenCalledWith("ai_en_from_pt");
+    expect(prepare).not.toHaveBeenCalled();
+  } finally {
+    act(() => root.unmount());
+  }
+});
