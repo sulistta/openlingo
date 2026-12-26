@@ -3,6 +3,7 @@ pub mod courses;
 pub mod db;
 pub mod fsrs;
 mod google;
+mod placement;
 pub mod speech;
 mod tutor;
 
@@ -86,6 +87,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             tutor::prepare_lesson,
+            tutor::answer_placement,
             tutor::start_beginner,
             google::save_google_key,
             commands::get_bootstrap_state,

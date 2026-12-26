@@ -518,7 +518,7 @@ export const MultipleChoiceView: React.FC<ExerciseProps> = ({
                   ? { scale: [1, 1.02, 1] }
                   : { x: 0, scale: 1 }
               }
-              transition={showWrong ? { duration: 0.36 } : SPRING_SNAPPY}
+              transition={showWrong || showRight ? { duration: 0.36 } : SPRING_SNAPPY}
               style={
                 showRight
                   ? ({ "--tile-lip": "var(--success)" } as React.CSSProperties)
@@ -1201,7 +1201,7 @@ export const FillBlankOrDialogueView: React.FC<ExerciseProps> = ({
                   ? { scale: [1, 1.015, 1] }
                   : { x: 0, scale: 1 }
               }
-              transition={showWrong ? { duration: 0.36 } : SPRING_SNAPPY}
+              transition={showWrong || showRight ? { duration: 0.36 } : SPRING_SNAPPY}
               style={
                 showRight
                   ? ({ "--tile-lip": "var(--success)" } as React.CSSProperties)
@@ -1396,7 +1396,7 @@ export const MatchPairsView: React.FC<ExerciseProps> = ({
                   ? { scale: [1, 1.05, 1] }
                   : { x: 0, scale: 1 }
               }
-              transition={isErr ? { duration: 0.36 } : SPRING_BOUNCY}
+              transition={isErr || isMatched ? { duration: 0.36 } : SPRING_BOUNCY}
               style={
                 isErr
                   ? ({ "--tile-lip": "var(--coral)" } as React.CSSProperties)
@@ -1452,7 +1452,7 @@ export const MatchPairsView: React.FC<ExerciseProps> = ({
                   ? { scale: [1, 1.05, 1] }
                   : { x: 0, scale: 1 }
               }
-              transition={isErr ? { duration: 0.36 } : SPRING_BOUNCY}
+              transition={isErr || isMatched ? { duration: 0.36 } : SPRING_BOUNCY}
               style={
                 isErr
                   ? ({ "--tile-lip": "var(--coral)" } as React.CSSProperties)

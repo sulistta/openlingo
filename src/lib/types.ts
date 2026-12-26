@@ -294,6 +294,12 @@ export interface AudioCacheStats {
   total_bytes: number;
 }
 
+export type PlacementOutcome = "correct" | "wrong" | "unknown";
+export interface PlacementProgress {
+  next: number | null;
+  answered: number;
+  limit: number;
+}
 export type GameKind = "memory" | "letters" | "verdict";
 export type GameCard = Pick<VocabItem, "word" | "translation">;
 
@@ -308,6 +314,7 @@ export interface BootstrapState {
     lesson: Lesson | null;
     mode: "smart" | "listening" | "speaking" | "review" | null;
     stories: Story[];
+    placement?: PlacementProgress | null;
     configured: boolean;
     session_only: boolean;
   };

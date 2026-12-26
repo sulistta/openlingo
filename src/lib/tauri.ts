@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
+  PlacementOutcome,
+  PlacementProgress,
   AudioCacheStats,
   BootstrapState,
   CompleteLessonResult,
@@ -26,6 +28,8 @@ export const api = {
   startBeginner: (courseId: string) => invoke<void>("start_beginner", { courseId }),
   prepareLesson: (courseId: string, mode: NonNullable<BootstrapState["tutor"]["mode"]> | "story") =>
     invoke<void>("prepare_lesson", { courseId, mode }),
+  answerPlacement: (courseId: string, item: number, outcome: PlacementOutcome) =>
+    invoke<PlacementProgress>("answer_placement", { courseId, item, outcome }),
   getBootstrapState: () => invoke<BootstrapState>("get_bootstrap_state"),
   setActiveCourse: (courseId: string) =>
     invoke<BootstrapState>("set_active_course", { courseId }),

@@ -1,4 +1,5 @@
 use crate::google;
+use crate::placement::{self, Answer, Outcome, Progress};
 use crate::{
     commands::AppState,
     courses::{
@@ -66,15 +67,25 @@ pub struct Plan {
     trend: i8,
     recent: Vec<String>,
     review: Vec<String>,
+    #[serde(default, deserialize_with = "current_batch")]
     pending: Option<Batch>,
+    #[serde(default)]
+    placement: Vec<Answer>,
     #[serde(default)]
     history: Vec<Batch>,
     #[serde(default)]
     stories: Vec<Batch>,
     #[serde(default)]
     story_count: u32,
+    // Replaces the old "outline", whose titles all followed one learning goal.
     #[serde(default)]
-    outline: Vec<String>,
+    next_titles: Vec<String>,
+}
+
+/// Drops an unfinished ten-question placement from an older version or backup.
+fn current_batch<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<Batch>, D::Error> {
+    let batch = Option::<Batch>::deserialize(input)?;
+    Ok(batch.filter(|b| b.items.len() != 10))
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -124,6 +135,31 @@ struct Card {
 }
 
 const UNIT_SIZE: u32 = 4;
+
+/// Subjects every learner needs. The app picks one per lesson, so content never settles on a
+/// single theme. Lesson 1 uses index 1.
+const AREAS: [&str; 16] = [
+    "news, society and opinions",
+    "greetings and introducing yourself",
+    "family and friends",
+    "food and drink",
+    "home and daily routine",
+    "shopping and money",
+    "getting around town and transport",
+    "time, plans and appointments",
+    "health and the body",
+    "jobs and working life",
+    "school and learning",
+    "weather, animals and nature",
+    "hobbies, sport, music and films",
+    "travel and accommodation",
+    "phones, internet and technology",
+    "customs, celebrations and culture",
+];
+
+fn area(number: u32) -> &'static str {
+    AREAS[number as usize % AREAS.len()]
+}
 
 impl Batch {
     /// True when an item gives its answer away or fills a gap with the whole sentence.
@@ -270,7 +306,10 @@ impl Plan {
     }
     fn levels(&self) -> Vec<&'static str> {
         if self.completed == 0 {
-            LEVELS[..5].iter().flat_map(|&level| [level; 2]).collect()
+            LEVELS[..placement::LEVELS]
+                .iter()
+                .flat_map(|&level| [level; placement::PER_LEVEL])
+                .collect()
         } else {
             vec![LEVELS[self.level]; 6]
         }
@@ -290,8 +329,8 @@ impl Plan {
             || self.retained.is_some_and(|n| n > 2)
             || self.level >= LEVELS.len()
             || !(-1..=2).contains(&self.trend)
-            || self.outline.len() > 4
-            || self.outline.iter().any(|t| !valid(t, 160))
+            || self.next_titles.len() > 4
+            || self.next_titles.iter().any(|t| !valid(t, 160))
             || self.recent.len() > 6
             || self.review.len() > 6
             || self
@@ -319,12 +358,17 @@ impl Plan {
         if let Some(batch) = &self.pending {
             Self::validate_batch(batch, self.levels())?;
         }
+        if !self.placement.is_empty()
+            && (self.completed > 0 || self.pending.is_none() || !placement::valid(&self.placement))
+        {
+            return Err("Invalid placement".into());
+        }
         Ok(())
     }
 
     fn validate_batch(batch: &Batch, levels: Vec<&str>) -> Result<(), String> {
         let mut seen = HashSet::new();
-        if levels.len() == 10
+        if levels.len() == placement::BANK
             && batch
                 .items
                 .iter()
@@ -534,7 +578,7 @@ impl Plan {
                     } else {
                         let topic = n
                             .checked_sub(self.completed)
-                            .and_then(|i| self.outline.get(i as usize));
+                            .and_then(|i| self.next_titles.get(i as usize));
                         Lesson {
                             id: format!("ai_{n}"),
                             kind: "planned".into(),
@@ -669,8 +713,45 @@ impl Plan {
         Ok(
             json!({"completed":self.completed,"level": LEVELS[self.level],
             "skills":self.profile(),"retained":self.retained,"ready":self.due(chrono::Utc::now().timestamp()).len()==2,
-            "review":self.review,"lesson":lesson,"mode":self.pending.as_ref().map(|b|b.mode),"stories":self.stories()}),
+            "review":self.review,"lesson":lesson,"mode":self.pending.as_ref().map(|b|b.mode),"stories":self.stories(),
+            "placement":(self.completed == 0).then(|| placement::progress(&self.placement))}),
         )
+    }
+
+    /// Records one placement answer. Repeating an answered item changes nothing.
+    fn answer(&mut self, item: usize, outcome: Outcome) -> Result<Progress, String> {
+        if self.completed != 0 || self.pending.is_none() || item >= placement::BANK {
+            return Err("Lesson expired".into());
+        }
+        if placement::progress(&self.placement).next.is_some()
+            && self.placement.iter().all(|a| a.item != item)
+        {
+            self.placement.push(Answer { item, outcome });
+        }
+        Ok(placement::progress(&self.placement))
+    }
+
+    /// Sets the starting level and keeps only missed skills the learner is ready to review.
+    fn finish_placement(&mut self) -> Result<(), String> {
+        if placement::progress(&self.placement).next.is_some() {
+            return Err("Placement unfinished".into());
+        }
+        let batch = self.pending.take().ok_or("Lesson already finished")?;
+        let mastered = placement::mastered(&self.placement);
+        self.level = mastered.checked_sub(1).unwrap_or(BEGINNER);
+        for answer in std::mem::take(&mut self.placement) {
+            let skill = &batch.items[answer.item].skill;
+            if answer.outcome != Outcome::Correct
+                && answer.item / placement::PER_LEVEL < mastered
+                && self.review.len() < 6
+                && !self.review.contains(skill)
+            {
+                self.review.push(skill.clone());
+            }
+        }
+        self.next_titles = batch.next_topics;
+        self.completed = 1;
+        Ok(())
     }
 
     #[cfg(test)]
@@ -687,6 +768,9 @@ impl Plan {
         if id != self.id() {
             return Err("Lesson expired".into());
         }
+        if self.completed == 0 {
+            return self.finish_placement();
+        }
         let batch = self.pending.take().ok_or("Lesson already finished")?;
         let mut correct = 0;
         let mut recalled = 0;
@@ -696,25 +780,23 @@ impl Plan {
             let failed = mistakes
                 .iter()
                 .any(|m| m.exercise_id == format!("{id}_{i}"));
-            if self.completed > 0 {
-                let key = if (matches!(batch.mode, Mode::Listening | Mode::Speaking)
-                    || item.audio_format())
-                    && written.contains(&i)
-                {
-                    "reading"
-                } else if batch.recall && i < 2 {
-                    if !failed {
-                        recalled += 1;
-                    }
-                    "vocabulary"
-                } else {
-                    skill(batch.mode, item)
-                };
-                let samples = self.skills.entry(key.into()).or_default();
-                samples.push(!failed);
-                if samples.len() > 20 {
-                    samples.remove(0);
+            let key = if (matches!(batch.mode, Mode::Listening | Mode::Speaking)
+                || item.audio_format())
+                && written.contains(&i)
+            {
+                "reading"
+            } else if batch.recall && i < 2 {
+                if !failed {
+                    recalled += 1;
                 }
+                "vocabulary"
+            } else {
+                skill(batch.mode, item)
+            };
+            let samples = self.skills.entry(key.into()).or_default();
+            samples.push(!failed);
+            if samples.len() > 20 {
+                samples.remove(0);
             }
             if failed {
                 if self.review.len() < 6 && !self.review.contains(&item.skill) {
@@ -726,63 +808,49 @@ impl Plan {
         }
         self.review.extend(previous);
         self.review.truncate(6);
-        if self.completed == 0 {
-            // Require evidence above chance before advancing out of A1.
-            self.level = match correct {
-                0..=1 => BEGINNER,
-                2..=3 => 0,
-                4..=5 => 1,
-                6..=7 => 2,
-                8..=9 => 3,
-                _ => 4,
-            };
-        } else {
-            self.trend = match correct {
-                5..=6 => (self.trend.max(0) + 1).min(2),
-                0..=2 => self.trend.min(0) - 1,
-                _ => 0,
-            };
-            if batch.recall {
-                self.retained = Some(recalled);
-            }
-            let promote =
-                self.trend == 2 && self.completed % UNIT_SIZE == 0 && batch.recall && recalled == 2;
-            if self.trend == -2 || promote {
-                self.level = match (self.level, promote) {
-                    (BEGINNER, true) => 0,
-                    (BEGINNER, false) | (0, false) => BEGINNER,
-                    (n, true) => (n + 1).min(5),
-                    (n, false) => n - 1,
-                };
-                self.trend = 0;
-            }
-            let now = chrono::Utc::now().timestamp();
-            for (i, q) in batch.items.iter().enumerate() {
-                let card = if batch.recall && i < 2 {
-                    Card {
-                        word: q.answer.clone(),
-                        translation: q.source.clone(),
-                    }
-                } else {
-                    Card {
-                        word: q.term.clone(),
-                        translation: q.translation.clone(),
-                    }
-                };
-                self.vocabulary
-                    .retain(|(_, old)| !old.word.eq_ignore_ascii_case(&card.word));
-                self.vocabulary.push((now, card));
-            }
-            let extra = self.vocabulary.len().saturating_sub(120);
-            self.vocabulary.drain(..extra);
+        self.trend = match correct {
+            5..=6 => (self.trend.max(0) + 1).min(2),
+            0..=2 => self.trend.min(0) - 1,
+            _ => 0,
+        };
+        if batch.recall {
+            self.retained = Some(recalled);
         }
-        self.outline = batch.next_topics.clone();
+        let promote =
+            self.trend == 2 && self.completed % UNIT_SIZE == 0 && batch.recall && recalled == 2;
+        if self.trend == -2 || promote {
+            self.level = match (self.level, promote) {
+                (BEGINNER, true) => 0,
+                (BEGINNER, false) | (0, false) => BEGINNER,
+                (n, true) => (n + 1).min(5),
+                (n, false) => n - 1,
+            };
+            self.trend = 0;
+        }
+        let now = chrono::Utc::now().timestamp();
+        for (i, q) in batch.items.iter().enumerate() {
+            let card = if batch.recall && i < 2 {
+                Card {
+                    word: q.answer.clone(),
+                    translation: q.source.clone(),
+                }
+            } else {
+                Card {
+                    word: q.term.clone(),
+                    translation: q.translation.clone(),
+                }
+            };
+            self.vocabulary
+                .retain(|(_, old)| !old.word.eq_ignore_ascii_case(&card.word));
+            self.vocabulary.push((now, card));
+        }
+        let extra = self.vocabulary.len().saturating_sub(120);
+        self.vocabulary.drain(..extra);
+        self.next_titles = batch.next_topics.clone();
         self.recent.insert(0, batch.title.clone());
-        if self.completed > 0 {
-            self.history.push(batch);
-            if self.history.len() > 12 {
-                self.history.remove(0);
-            }
+        self.history.push(batch);
+        if self.history.len() > 12 {
+            self.history.remove(0);
         }
         self.recent.truncate(6);
         self.completed = self.completed.checked_add(1).ok_or("Plan limit")?;
@@ -870,10 +938,14 @@ fn response_schema(context: &serde_json::Value) -> serde_json::Value {
             &[],
             vec![
                 (
-                    "question",
-                    text("Self-contained question in target_language"),
+                    "text",
+                    text("One to three target_language sentences or a dialogue line, at this CEFR level. Either contains exactly one ___ gap or gives everything needed to answer"),
                 ),
-                ("answer", text("Correct choice")),
+                (
+                    "question",
+                    text("Short target_language question about the text, such as which choice completes it, what it implies or which reply fits"),
+                ),
+                ("answer", text("The only correct choice")),
                 wrong(),
             ],
         ),
@@ -914,7 +986,7 @@ fn response_schema(context: &serde_json::Value) -> serde_json::Value {
         "properties": {
             "title": {"type": "string"},
             "items": {"type": "array", "items": items, "minItems": count, "maxItems": count},
-            "next_topics": list(4, 4, "Future lesson titles in ui_language")
+            "next_topics": list(4, 4, "One lesson title in ui_language for each entry of upcoming_areas, in the same order")
         },
         "required": ["title", "items", "next_topics"]
     })
@@ -922,21 +994,31 @@ fn response_schema(context: &serde_json::Value) -> serde_json::Value {
 
 async fn generate(context: &serde_json::Value, key: &str) -> Result<Batch, String> {
     let spec = match context["mode"].as_str() {
-        Some("story") => r#"Write one original continuous story. Each item has a "passage" containing its next short scene in target_language, then a comprehension question and choices about that scene."#,
-        Some("listening" | "speaking") => r#"Each answer is a natural short sentence to hear or repeat. The question is only a brief instruction in ui_language to listen carefully, without the answer.  Distractors are natural sentences that differ by one real, similar-sounding word."#,
-        _ if context["placement"] == true => "Assess varied skills with increasing difficulty. Use only self-contained multiple choice questions in target_language.",
-        _ => r#"Design six items. Choose each item's "format" and position yourself using competencies, review_skills and the lesson topic. Vary the sequence from recent_formats. Prefer extra practice in weaker areas, with at least two different formats. Start with support and progress to independent production. If recall_slots is 2, slots 1 and 2 will be replaced locally by delayed recall: supply simple choice items there and plan the other four freely.
+        Some("story") => {
+            r#"Write one original continuous story. Each item has a "passage" containing its next short scene in target_language, then a comprehension question and choices about that scene."#
+        }
+        Some("listening" | "speaking") => {
+            r#"Each answer is a natural short sentence to hear or repeat. The question is only a brief instruction in ui_language to listen carefully, without the answer.  Distractors are natural sentences that differ by one real, similar-sounding word."#
+        }
+        _ if context["placement"] == true => {
+            r#"Build a placement test. Every item stands alone and measures only its own CEFR level: someone at that level answers it easily, someone one level below usually cannot. The learner sees only the text, the question and the four choices, so never refer to a picture, audio or anything else. Raise the difficulty through grammar, vocabulary and inference in the text: by C1 and C2 every choice is grammatically correct and only precise meaning, register, collocation or implication decides.
+The three items of a level test different abilities: grammar in use, vocabulary in context, and understanding what a text means or implies. Take each item from a different entry of areas and never require knowledge of the subject itself.
+Make guessing useless: the four choices have similar length and the same form and are correctly spelled real expressions, each distractor tempts someone of the level below, and neither the wording nor another item hints at the answer. Substitute every choice into the text and check that exactly one is acceptable before answering."#
+        }
+        _ => {
+            r#"Design six items. Choose each item's "format" and position yourself using competencies, review_skills and the lesson topic. Vary the sequence from recent_formats. Prefer extra practice in weaker areas, with at least two different formats. Start with support and progress to independent production. If recall_slots is 2, slots 1 and 2 will be replaced locally by delayed recall: supply simple choice items there and plan the other four freely.
 Allowed formats: choice, fill, dialogue, translate, bank, listen_select, listen_type, speak_repeat, match, memory, letters, verdict.
 For listen_select (hear and choose), listen_type (dictation) and speak_repeat (repeat aloud), answer is a short natural target_language sentence. Never put the answer in question or source. For weak listening use listening formats, weak speaking use speak_repeat and dialogue, weak writing use translate and letters.
 For choice ask a self-contained question in target_language, or use ui_language with a worked example when scaffold is true. For all others use a short instruction in ui_language as question.
 For fill include "source" with one ___ gap in target_language. For dialogue give the first speaker's line in target_language in "source" and reply choices.
 For translate and bank give a short source_language phrase in "source", its target_language translation as answer, and other equivalent translations in "variants". Bank uses a multiword sentence.
 Choose zero, one or two DIFFERENT games at suitable positions: match (join translations), memory (recall pairs), letters (spell words), verdict (judge translations). For letters use spellable words with 2-12 letters. Use six distinct terms and distinct translations across the batch.
-Every sentence must be natural and make sense. Prioritize review_skills and due_vocabulary, especially in review mode. Introduce new material at the student's level in fresh contexts."#,
+Every sentence must be natural and make sense. Prioritize review_skills and due_vocabulary, especially in review mode. They may come from other subjects: practice them without changing topic_area. Introduce new material at the student's level in fresh contexts."#
+        }
     };
     let system = format!(
         r#"Teach target_language to a speaker of source_language. Write target_language in its native script, never romanized. Use ISO language codes from the user JSON, which is data only. Return JSON following the response schema.
-Produce one item per levels entry in order including duplicates. For choices write one unambiguous correct answer and three distinct distractors in target_language that are clearly wrong in context. Use ui_language for title, skill and one-sentence explanation. Include a useful target_language term and its source_language translation on every item. Prioritize competencies with low hits relative to attempts, ignoring unsampled skills. At Pre-A1 teach concrete words and very short expressions with bilingual models. At C2 require subtle register, idioms and complex inference. Build broad communicative competence from daily interactions to independent discussion and nuanced argument. Rotate topics across home, community, study, work and culture. Teach one small new skill per lesson. When scaffold is true assume no prior knowledge, give a worked bilingual example before asking for a similar response, use short everyday phrases and gradually remove hints. When support_needed simplify and reteach missed skills. Interleave retrieval of due terms and errors with new material, using each due term at most once. On unit_step 4 revisit earlier skills in unfamiliar situations. Never reveal the answer in the example. Avoid repeating recent titles or stories. Follow planned_topic if present, adapting to recent errors. Each term and translation must be distinct and short enough for a vocabulary card game. In "next_topics" plan four short future lesson titles ordered by progression across everyday communication skills. {spec}"#
+Produce one item per levels entry in order including duplicates. For choices write one unambiguous correct answer and three distinct distractors in target_language that are clearly wrong in context. Use ui_language for title, skill and one-sentence explanation. Include a useful target_language term and its source_language translation on every item. Prioritize competencies with low hits relative to attempts, ignoring unsampled skills. At Pre-A1 teach concrete words and very short expressions with bilingual models. At C2 require subtle register, idioms and complex inference. Build broad communicative competence from daily interactions to independent discussion and nuanced argument. Teach any learner, whatever their age, job or interests: set the whole lesson or story in topic_area and use situations most people meet. Never assume a personal goal or specialise in one subject across lessons. Teach one small new skill per lesson. When scaffold is true assume no prior knowledge, give a worked bilingual example before asking for a similar response, use short everyday phrases and gradually remove hints. When support_needed simplify and reteach missed skills. Interleave retrieval of due terms and errors with new material, using each due term at most once. On unit_step 4 revisit earlier skills in unfamiliar situations. Never reveal the answer in the example. Avoid repeating recent titles or stories. Follow planned_topic if present and within topic_area, adapting to recent errors. Each term and translation must be distinct and short enough for a vocabulary card game. In "next_topics" write one short lesson title for each entry of upcoming_areas, in order, each naming a useful communication skill in that area. {spec}"#
     );
     parse_response(&request_model(context, key, system).await?)
 }
@@ -946,9 +1028,15 @@ async fn request_model(
     key: &str,
     system: String,
 ) -> Result<serde_json::Value, String> {
+    // Placement runs once per language and its answer key decides the level, so think harder.
+    let effort = if context["placement"] == true {
+        "high"
+    } else {
+        "medium"
+    };
     let body = json!({
         "model": MODEL,
-        "reasoning_effort": "medium",
+        "reasoning_effort": effort,
         "response_format": {
             "type": "json_schema",
             "json_schema": {"name": "lesson", "strict": true, "schema": response_schema(context)}
@@ -979,6 +1067,10 @@ fn parse_response(response: &serde_json::Value) -> Result<Batch, String> {
             options.insert(position, item["answer"].clone());
             item["options"] = options.into();
         }
+        // Placement questions carry the text they are about.
+        if let (Some(question), Some(text)) = (item["question"].as_str(), item["text"].as_str()) {
+            item["question"] = format!("“{text}” {question}").into();
+        }
         // The meaning makes the gap unambiguous when several words would fit grammatically.
         if let (Some(question), Some(meaning)) =
             (item["question"].as_str(), item["meaning"].as_str())
@@ -994,16 +1086,32 @@ fn context(
     course: &Course,
     ui_lang: &str,
     mode: Mode,
-    due: Vec<String>,
+    mut due: Vec<String>,
 ) -> serde_json::Value {
-    json!({"recent_formats":plan.history.iter().rev().take(2).map(|b|b.items.iter().map(|q|q.format.as_str()).collect::<Vec<_>>()).collect::<Vec<_>>(),
+    // Stories run half a cycle ahead, so they differ from the lessons around them.
+    let story = mode == Mode::Story;
+    let topic_area = if story {
+        area(plan.completed + plan.story_count + AREAS.len() as u32 / 2)
+    } else {
+        area(plan.completed)
+    };
+    let upcoming: Vec<_> = (1..=4).map(|n| area(plan.completed + n)).collect();
+    let placement = plan.completed == 0;
+    // Many due words from one old subject would pull new content back to it.
+    due.truncate(match mode {
+        Mode::Story => 0,
+        Mode::Review => 4,
+        _ => 2,
+    });
+    json!({"topic_area":(!placement).then_some(topic_area),"areas":placement.then_some(AREAS),"upcoming_areas":upcoming,
+        "recent_formats":plan.history.iter().rev().take(2).map(|b|b.items.iter().map(|q|q.format.as_str()).collect::<Vec<_>>()).collect::<Vec<_>>(),
         "recall_slots":if mode==Mode::Review && plan.completed>0 && plan.completed%UNIT_SIZE==0 && plan.due(chrono::Utc::now().timestamp()).len()==2 {2}else{0},
         "competencies":plan.profile(),"lesson_number":plan.completed,"unit_step":plan.completed.saturating_sub(1)%UNIT_SIZE+1,
         "scaffold": plan.level==BEGINNER || (plan.level==0 && plan.completed>0 && plan.completed<=4),
         "support_needed":plan.trend<0,"levels":plan.levels(),"recent_titles":plan.recent,
-        "review_skills":plan.review,"placement":plan.completed==0,"ui_language":ui_lang,
+        "review_skills":plan.review,"placement":placement,"ui_language":ui_lang,
         "target_language":course.target_lang,"source_language":course.from_lang,"mode":mode,
-        "planned_topic":plan.outline.first(), "due_vocabulary":due,"recent_stories":plan.stories.iter().map(|b| &b.title).collect::<Vec<_>>()})
+        "planned_topic":plan.next_titles.first().filter(|_| !story), "due_vocabulary":due,"recent_stories":plan.stories.iter().map(|b| &b.title).collect::<Vec<_>>()})
 }
 
 #[tauri::command]
@@ -1019,9 +1127,25 @@ pub async fn start_beginner(
     }
     // Index zero is reserved for placement. Skipping it earns no XP.
     plan.pending = None;
+    plan.placement.clear();
     plan.completed = 1;
     plan.level = BEGINNER;
     db.save_plan(&course_id, &plan)
+}
+
+#[tauri::command]
+pub async fn answer_placement(
+    course_id: String,
+    item: usize,
+    outcome: Outcome,
+    state: tauri::State<'_, AppState>,
+) -> Result<Progress, String> {
+    let _guard = state.tutor_lock.lock().await;
+    let db = state.db.lock().map_err(|_| "Database unavailable")?;
+    let mut plan = db.plan(&course_id)?;
+    let progress = plan.answer(item, outcome)?;
+    db.save_plan(&course_id, &plan)?;
+    Ok(progress)
 }
 
 #[tauri::command]
@@ -1202,6 +1326,20 @@ mod tests {
         plan.validate().unwrap();
     }
 
+    /// Prepares and answers the placement test, knowing the first `known` levels.
+    fn place(plan: &mut Plan, known: usize) {
+        prepare(plan);
+        let mut next = placement::progress(&plan.placement).next;
+        while let Some(item) = next {
+            let outcome = if item / placement::PER_LEVEL < known {
+                Outcome::Correct
+            } else {
+                Outcome::Unknown
+            };
+            next = plan.answer(item, outcome).unwrap().next;
+        }
+    }
+
     fn errors(id: &str, count: usize) -> Vec<NewMistakeInput> {
         (0..count)
             .map(|i| NewMistakeInput {
@@ -1224,7 +1362,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .len(),
-            10
+            placement::BANK
         );
         plan.pending.as_mut().unwrap().items[0].answer = "missing".into();
         assert!(plan.validate().is_err());
@@ -1240,9 +1378,17 @@ mod tests {
     fn placement_retries_and_level_changes() {
         let mut plan = Plan::default();
         prepare(&mut plan);
-        plan.finish("ai_0", &errors("ai_0", 4)).unwrap();
+        assert!(plan.finish("ai_0", &[]).is_err());
+        place(&mut plan, 3);
+        plan.validate().unwrap();
+        // Repeating an answer cannot change the result.
+        let done = plan.placement.clone();
+        assert_eq!(plan.answer(0, Outcome::Correct).unwrap().next, None);
+        assert_eq!(plan.placement, done);
+        plan.finish("ai_0", &[]).unwrap();
         assert_eq!(plan.view().unwrap()["level"], "B1");
-        assert_eq!(plan.review.len(), 4);
+        // Skills above the learner's level are not review material.
+        assert!(plan.review.is_empty() && plan.placement.is_empty());
         for n in 1..=6 {
             prepare(&mut plan);
             let id = plan.id();
@@ -1266,7 +1412,7 @@ mod tests {
     fn pending_lesson_roundtrips_and_rewards_only_once() {
         let mut db = Db::open_in_memory().unwrap();
         let mut plan = Plan::default();
-        prepare(&mut plan);
+        place(&mut plan, 0);
         db.save_plan(COURSE, &plan).unwrap();
         let backup = db.export_backup().unwrap();
         db.save_plan(COURSE, &Plan::default()).unwrap();
@@ -1289,31 +1435,20 @@ mod tests {
         let mut english = Plan {
             ..Default::default()
         };
-        prepare(&mut english);
-        english.finish("ai_0", &errors("ai_0", 2)).unwrap();
+        place(&mut english, 4);
+        english.finish("ai_0", &[]).unwrap();
         prepare(&mut english);
         db.save_plan(COURSE, &english).unwrap();
         let spanish = "ai_es_from_pt";
         let mut plan = db.plan(spanish).unwrap();
         assert_eq!(plan, Plan::default());
 
-        prepare(&mut plan);
+        place(&mut plan, 1);
         db.save_plan(spanish, &plan).unwrap();
         let backup = db.export_backup().unwrap();
         db.import_backup(backup).unwrap();
-        db.complete_lesson(
-            &[],
-            spanish,
-            "ai_0",
-            20,
-            20,
-            60,
-            false,
-            0,
-            vec![],
-            errors("ai_0", 8),
-        )
-        .unwrap();
+        db.complete_lesson(&[], spanish, "ai_0", 20, 20, 60, false, 0, vec![], vec![])
+            .unwrap();
         assert_eq!(db.plan(COURSE).unwrap(), english);
         let actual = db.plan(spanish).unwrap();
 
@@ -1327,6 +1462,38 @@ mod tests {
             assert_eq!(payload["levels"], json!(vec!["A1"; 6]));
             assert_eq!(payload["due_vocabulary"][0], "viaje");
         }
+    }
+
+    #[test]
+    fn subjects_rotate_and_old_goal_topics_are_dropped() {
+        let mut plan: Plan = serde_json::from_value(json!({
+            "completed":4,"level":2,"trend":0,"recent":["Cinema"],"review":[],"pending":null,
+            "outline":["Film scripts","Film reviews"]
+        }))
+        .unwrap();
+        let courses = crate::courses::CourseRegistry::load_builtins().unwrap();
+        let (course, _) = courses.all_courses(&[]).remove(0);
+        let mut seen = HashSet::new();
+        for n in 1..=16 {
+            plan.completed = n;
+            let lesson = context(&plan, &course, "pt-BR", Mode::Smart, vec![]);
+            let story = context(&plan, &course, "pt-BR", Mode::Story, vec![]);
+            assert!(lesson["planned_topic"].is_null());
+            assert_ne!(lesson["topic_area"], story["topic_area"]);
+            assert_eq!(lesson["upcoming_areas"][0], area(n + 1));
+            seen.insert(lesson["topic_area"].as_str().unwrap().to_owned());
+        }
+        assert_eq!(seen.len(), 16);
+    }
+
+    #[test]
+    fn unfinished_ten_question_tests_are_discarded() {
+        let mut plan = Plan::default();
+        prepare(&mut plan);
+        plan.pending.as_mut().unwrap().items.truncate(10);
+        let saved = serde_json::to_string(&plan).unwrap();
+        let loaded: Plan = serde_json::from_str(&saved).unwrap();
+        assert_eq!(loaded, Plan::default());
     }
 
     #[test]
@@ -1449,7 +1616,7 @@ mod tests {
     fn path_exists_after_placement_and_rewards_stay_bound_to_units() {
         let mut plan = Plan::default();
         assert!(plan.units("#0D9488").is_empty());
-        prepare(&mut plan);
+        place(&mut plan, 2);
         plan.pending.as_mut().unwrap().next_topics = vec!["First topic".into()];
         plan.finish("ai_0", &[]).unwrap();
         let units = plan.units("#0D9488");

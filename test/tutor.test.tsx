@@ -11,7 +11,8 @@ import { lessonGame, playable, letters, verdicts } from "../src/lib/games";
 import { TutorPage } from "../src/pages/TutorPage";
 import { useAppStore } from "../src/store/useAppStore";
 import { api } from "../src/lib/tauri";
-import type { BootstrapState } from "../src/lib/types";
+import { LessonRunner } from "../src/components/LessonRunner";
+import type { BootstrapState, CompleteLessonResult, Lesson } from "../src/lib/types";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const initial = useAppStore.getState();
@@ -199,3 +200,51 @@ it("starts at Pre-A1 without a goal or placement request", async () => {
     act(() => root.unmount());
   }
 });
+
+it("adapts the placement test, accepts not knowing and resumes at the saved question", async () => {
+  const exercise = (i: number) => ({ id: `ai_0_${i}`, kind: "multiple_choice", prompt_pt: `Pergunta ${i}`, prompt_en: "",
+    options: ["certa", "b", "c", "d"].map(text => ({ text })), accepted_answers: ["certa"], explanation_pt: "" });
+  const lesson = { id: "ai_0", kind: "placement", title_pt: "Teste", vocab_items: [{ word: "hard", translation: "difícil" }],
+    exercises: Array.from({ length: 18 }, (_, i) => exercise(i)), xp_reward: 20 } as unknown as Lesson;
+  const boot = {
+    active_course: { id: "ai_en_from_pt", tts_lang: "en", units: [] }, profile: { ui_lang: "pt-BR", hearts: 0 },
+    tutor: { completed: 0, level: "A2", placement: { next: 7, answered: 3, limit: 12 } },
+  } as unknown as BootstrapState;
+  const answered = vi.spyOn(api, "answerPlacement")
+    .mockResolvedValueOnce({ next: 4, answered: 4, limit: 12 })
+    .mockResolvedValueOnce({ next: null, answered: 5, limit: 12 });
+  const complete = vi.spyOn(api, "completeLesson").mockResolvedValue({ xp_awarded: 20 } as CompleteLessonResult);
+  useAppStore.setState({ boot, refresh: vi.fn(), showToast: vi.fn() });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  // Elements appear after the previous screen has animated out.
+  const eventually = (check: () => void) => vi.waitFor(async () => {
+    await act(async () => { await new Promise(done => setTimeout(done, 20)); });
+    check();
+  }, 5000);
+  const shows = (text: string) => eventually(() => expect(host.textContent).toContain(text));
+  const click = async (find: () => HTMLButtonElement | null | undefined) => {
+    await eventually(() => expect(find()?.disabled).toBe(false));
+    await act(async () => find()!.click());
+  };
+  const labelled = (label: string) => () => [...host.querySelectorAll("button")].find(b => b.textContent?.includes(label));
+  const action = (name: string) => () => host.querySelector<HTMLButtonElement>(`[data-lesson-action="${name}"]`);
+  try {
+    await act(async () => root.render(<LessonRunner lesson={lesson} isLegendary={false} onClose={vi.fn()} />));
+    await shows("Pergunta 7");
+    await click(labelled("Não sei"));
+    expect(answered).toHaveBeenLastCalledWith("ai_en_from_pt", 7, "unknown");
+    await shows("Tudo bem não saber");
+    await click(action("continue"));
+    await shows("Pergunta 4");
+    await click(labelled("certa"));
+    await click(action("check"));
+    expect(answered).toHaveBeenLastCalledWith("ai_en_from_pt", 4, "correct");
+    await click(action("continue"));
+    await shows("Seu nível");
+    expect(complete.mock.calls[0][0]).toMatchObject({ lesson_id: "ai_0", vocab: [], mistakes: [] });
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+}, 30000);

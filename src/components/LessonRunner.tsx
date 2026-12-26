@@ -92,7 +92,11 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
   const [queue, setQueue] = useState<Exercise[]>(() =>
     lesson.exercises.map(withShuffledChoices)
   );
-  const [index, setIndex] = useState(0);
+  const isTutor = /^ai_\d+$/.test(lesson.id);
+  const placement = isTutor && lesson.kind === "placement";
+  // The placement test picks each question from the answers so far and resumes where it stopped.
+  const [test, setTest] = useState(() => (placement ? boot?.tutor.placement : null) ?? null);
+  const [index, setIndex] = useState(test?.next ?? 0);
   const [slideDirection, setSlideDirection] = useState(1);
   const [answer, setAnswer] = useState("");
   const [ready, setReady] = useState(false);
@@ -114,8 +118,6 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
     }[]
   >([]);
   const [quitOpen, setQuitOpen] = useState(false);
-  const isTutor = /^ai_\d+$/.test(lesson.id);
-  const placement = isTutor && lesson.kind === "placement";
   const [outOfHearts, setOutOfHearts] = useState(() =>
     Boolean(!placement && boot?.profile && !boot.profile.zen_mode && boot.profile.hearts <= 0)
   );
@@ -145,6 +147,11 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
     explanation_pt: "", explanation_en: "" } : task;
   const isRetry = Boolean(current && current.id.includes("_retry_"));
   const isComplete = Boolean(completeData);
+
+  // Load the saved answers, so reopening an unfinished test continues from the right question.
+  useEffect(() => () => {
+    if (placement) void refresh();
+  }, [placement, refresh]);
 
   useEffect(() => {
     return () => {
@@ -246,11 +253,11 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
     }, 950);
   };
 
-  const handleCheck = async () => {
+  const handleCheck = async (unknown = false) => {
     if (
       !current ||
       feedback ||
-      !ready ||
+      (!ready && !unknown) ||
       submittingRef.current ||
       !profile ||
       outOfHearts
@@ -267,7 +274,9 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
       let expected = current.accepted_answers[0] || "";
       const baseExerciseId = current.id.replace(/_retry_\d+$/, "");
 
-      if (
+      if (unknown) {
+        isCorrect = false;
+      } else if (
         current.kind === "multiple_choice" ||
         current.kind === "listen_select" ||
         current.kind === "fill_blank" ||
@@ -290,6 +299,9 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
         }
       }
 
+      if (placement) {
+        setTest(await api.answerPlacement(course!.id, index, unknown ? "unknown" : isCorrect ? "correct" : "wrong"));
+      }
       setAttemptCount((a) => a + 1);
 
       if (isCorrect) {
@@ -305,12 +317,13 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
         });
       } else {
         setCombo(0);
-        sfx.wrong();
+        if (!unknown) sfx.wrong();
         const canonicalExercise =
           baseExerciseId === current.id
             ? current
             : { ...current, id: baseExerciseId };
-        setMistakes((prev) => [
+        // A test measures, so hard questions stay out of the mistake review.
+        if (!placement) setMistakes((prev) => [
           ...prev,
           {
             exercise_id: baseExerciseId,
@@ -332,10 +345,10 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
 
         setFeedback({
           status: "wrong",
-          title: t.lesson.wrongTitle,
+          title: unknown ? (isPt ? "Tudo bem não saber" : "That's fine") : t.lesson.wrongTitle,
           detail: explanation,
           expectedAnswer: expected,
-          userAnswer: answer.trim(),
+          userAnswer: unknown ? undefined : answer.trim(),
         });
         if (!placement && !profile.zen_mode) {
           triggerHeartLoss();
@@ -458,7 +471,7 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
       const acc = Math.round(
         (correctCount / Math.max(1, attemptCount + finalSkippedCount - unavailableCount.current)) * 100
       );
-      const vocab = lesson.vocab_items.map((v) => ({
+      const vocab = (placement ? [] : lesson.vocab_items).map((v) => ({
         card_id: `${course.id}:${v.word.toLowerCase()}`,
         word: v.word,
         translation: v.translation,
@@ -504,7 +517,8 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
   const advance = async () => {
     if (submittingRef.current || advanceLock.current === index || !course) return;
     sfx.tap();
-    if (index + 1 >= queue.length) {
+    const next = placement ? test?.next ?? queue.length : index + 1;
+    if (next >= queue.length) {
       await finishLesson(skippedCount);
     } else {
       advanceLock.current = index;
@@ -513,7 +527,7 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
       setAnswer("");
       setReady(false);
       setSlideDirection(1);
-      setIndex((i) => i + 1);
+      setIndex(next);
     }
   };
 
@@ -687,7 +701,9 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
 
   const progressPct = completeData
     ? 100
-    : Math.round((index / Math.max(1, queue.length)) * 100);
+    : test
+      ? Math.round((test.answered / test.limit) * 100)
+      : Math.round((index / Math.max(1, queue.length)) * 100);
 
   // Completion Celebration View
   if (completeData) {
@@ -766,10 +782,10 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
                 <CheckCircleIcon size={20} filled />
               </div>
               <span className="text-xs font-bold text-[var(--success-ink)]">
-                {t.lesson.accuracy}
+                {placement ? (isPt ? "Seu nível" : "Your level") : t.lesson.accuracy}
               </span>
               <p className="font-display text-2xl font-bold tabular-nums">
-                <AnimatedCounter value={acc} suffix="%" duration={0.75} />
+                {placement ? boot?.tutor.level : <AnimatedCounter value={acc} suffix="%" duration={0.75} />}
               </p>
             </motion.div>
 
@@ -1182,6 +1198,16 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
                     {t.lesson.skip}
                   </button>
                 )}
+                {placement && (
+                  <button
+                    type="button"
+                    data-lesson-aux="true"
+                    onClick={() => void handleCheck(true)}
+                    className="btn-secondary px-4 sm:px-6 py-3 rounded-xl font-bold text-xs sm:text-sm text-[var(--ink-muted)]"
+                  >
+                    {isPt ? "Não sei" : "I don't know"}
+                  </button>
+                )}
                 <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink-muted)]">
                   <kbd className="kbd-cap">Enter</kbd>
                   <span>{isPt ? "para verificar" : "to check"}</span>
@@ -1197,7 +1223,7 @@ export const LessonRunner: React.FC<LessonRunnerProps> = ({
                   type="button"
                   data-lesson-action="check"
                   disabled={!ready}
-                  onClick={handleCheck}
+                  onClick={() => void handleCheck()}
                   className="btn-tactile btn-primary flex-1 sm:flex-none px-6 sm:px-9 py-3 rounded-xl font-display font-bold text-base"
                 >
                   {t.lesson.check}

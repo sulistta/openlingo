@@ -43,8 +43,8 @@ export function TutorPage() {
         <PicoMascot mood={busy ? "thinking" : "happy"} size="md" />
       </div>
       <p className="text-[var(--ink-muted)]">
-        {pt ? "Comece do zero com exemplos guiados ou faça um teste de 10 questões sem perder vidas. A trilha se adapta aos seus acertos e erros."
-            : "Start from scratch with guided examples or take a 10-question test without losing hearts. Lessons adapt as you practice."}
+        {pt ? "Comece do zero com exemplos guiados ou faça um teste rápido, de até 12 questões, sem perder vidas. As perguntas ficam mais fáceis ou difíceis conforme você responde. Se não souber, toque em “Não sei”: chutar só atrapalha."
+            : "Start from scratch with guided examples or take a quick test of up to 12 questions without losing hearts. Questions get easier or harder as you answer. If you are unsure, tap “I don't know”: guessing only gets in the way."}
       </p>
       {!ready && !tutor.configured && <GoogleKeySettings />}
       {error && <p role="alert" className="text-[var(--coral-ink)]">{error}</p>}
@@ -56,7 +56,7 @@ export function TutorPage() {
         disabled={busy || (!ready && !tutor.configured)}
         onClick={() => prepare()}>
         {busy ? (pt ? "Preparando questões…" : "Preparing questions…")
-          : ready ? (pt ? "Começar" : "Start")
+          : ready ? (tutor.placement?.answered ? (pt ? "Continuar teste" : "Continue test") : (pt ? "Começar" : "Start"))
           : (pt ? "Gerar teste de nível" : "Generate placement test")}
       </button>
     </section>
