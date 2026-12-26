@@ -9,6 +9,7 @@ import {
   SPRING_SMOOTH,
 } from "../lib/motion";
 import { sfx } from "../lib/sfx";
+import { isGoogleUnavailable, googleErrorMessage } from "../lib/googleErrors";
 import { api, isTauri } from "../lib/tauri";
 import type { Exercise, PronunciationEvalResponse } from "../lib/types";
 import { deterministicShuffle } from "../lib/utils";
@@ -1495,7 +1496,7 @@ export const SpeakRepeatView: React.FC<ExerciseProps> = ({
   skipOnlyIfUnavailable = false,
 }) => {
   const activeCourse = useAppStore((s) => s.boot?.active_course);
-  const hasAsr = useAppStore((s) => s.boot?.models.some((model) => model.kind === "asr" && model.installed));
+  const hasKey = useAppStore((s) => s.boot?.tutor.configured);
   const resolvedGlossary = useMemo(
     () => glossary ?? buildCourseGlossary(activeCourse),
     [glossary, activeCourse]
@@ -1513,12 +1514,9 @@ export const SpeakRepeatView: React.FC<ExerciseProps> = ({
   const [levels, setLevels] = useState<number[]>(Array(16).fill(0.12));
   const [evalRes, setEvalRes] = useState<PronunciationEvalResponse | null>(null);
   const [speechError, setSpeechError] = useState<{ message: string; unavailable: boolean } | null>(null);
-  const modelMissing = isTauri() && hasAsr === false;
-  const modelMessage = isPt
-    ? "Baixe um modelo Whisper na aba Voz ou pule este exercício de fala."
-    : "Download a Whisper model in Voice or skip this speaking exercise.";
-  const unavailable = modelMissing || Boolean(speechError?.unavailable);
-  const speechMessage = modelMissing ? modelMessage : speechError?.message;
+  const keyMissing = isTauri() && hasKey === false;
+  const unavailable = keyMissing || Boolean(speechError?.unavailable);
+  const speechMessage = keyMissing ? googleErrorMessage("google_key_missing", isPt) : speechError?.message;
 
   const expectedPhrase = exercise.source_text || exercise.audio_text || "";
   const hintLang = ttsLang || resolvedGlossary.lang;
@@ -1596,7 +1594,7 @@ export const SpeakRepeatView: React.FC<ExerciseProps> = ({
   };
 
   const startRec = async () => {
-    if (locked || evaluatingRef.current || recorderRef.current || modelMissing) return;
+    if (locked || evaluatingRef.current || recorderRef.current || keyMissing) return;
     stopSpeaking();
     evalSeqRef.current += 1;
     setSpeechError(null);
@@ -1655,10 +1653,8 @@ export const SpeakRepeatView: React.FC<ExerciseProps> = ({
           },
           transcription: {
             text: expectedPhrase,
-            detected_lang: asrLang,
-            inference_ms: 0,
+            response_ms: 0,
             audio_duration_sec: Math.max(1, elapsedSecs),
-            model_id: "browser-preview",
           },
         };
         applyEvaluationResult(previewRes);
@@ -1675,9 +1671,7 @@ export const SpeakRepeatView: React.FC<ExerciseProps> = ({
       applyEvaluationResult(res);
     } catch (err) {
       if (!mountedRef.current || evalSeqRef.current !== seq) return;
-      const msg = String(err);
-      const modelUnavailable = msg.includes("MODEL_NOT_INSTALLED");
-      setSpeechError({ message: modelUnavailable ? modelMessage : msg, unavailable: modelUnavailable });
+      setSpeechError({ message: googleErrorMessage(err, isPt), unavailable: isGoogleUnavailable(err) });
     } finally {
       if (recorderRef.current === rec) recorderRef.current = null;
       if (mountedRef.current && evalSeqRef.current === seq) {
@@ -1796,7 +1790,7 @@ export const SpeakRepeatView: React.FC<ExerciseProps> = ({
           )}
           <button
             type="button"
-            disabled={locked || evaluating || modelMissing}
+            disabled={locked || evaluating || keyMissing}
             onClick={recording ? stopRec : startRec}
             aria-label={
               recording ? t.lesson.stopRecording : t.lesson.tapToSpeak

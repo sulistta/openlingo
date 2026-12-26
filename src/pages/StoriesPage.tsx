@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { googleErrorMessage } from "../lib/googleErrors";
 import { api } from "../lib/tauri";
 import { motion } from "framer-motion";
 import {
@@ -72,7 +73,7 @@ export const StoriesPage: React.FC = () => {
       await api.prepareLesson(active_course.id, "story");
       await refresh();
     } catch (e) {
-      showToast(String(e), "warn");
+      showToast(googleErrorMessage(e, isPt), "warn");
     } finally {
       setBusy(false);
     }

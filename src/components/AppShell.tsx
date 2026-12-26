@@ -91,7 +91,7 @@ export const AppShell: React.FC<AppShellProps> = ({ children }) => {
   } = boot;
   const isPt = profile.ui_lang !== "en";
 
-  const hasNeuralTts = models.some((m) => m.kind === "tts" && m.installed);
+  const hasNeuralTts = models.some((m) => m.installed);
   const hasDoubleXp = profile.double_xp_until > nowSec;
   const goalPct = Math.min(
     100,

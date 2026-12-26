@@ -297,10 +297,10 @@ mod tests {
     fn model_operations_reject_unknown_ids_and_overlap() {
         let temp = tempfile::tempdir().unwrap();
         assert!(delete_installed_model(temp.path(), "invalid-model").is_err());
-        let destination = temp.path().join("whisper-tiny");
+        let destination = temp.path().join("supertonic-3-int8");
         fs::create_dir(&destination).unwrap();
         fs::write(destination.join("keep.txt"), "existing").unwrap();
-        assert!(import_local_model_path(temp.path(), "whisper-tiny", &destination).is_err());
+        assert!(import_local_model_path(temp.path(), "supertonic-3-int8", &destination).is_err());
         assert_eq!(
             fs::read_to_string(destination.join("keep.txt")).unwrap(),
             "existing"
@@ -311,13 +311,13 @@ mod tests {
     fn incomplete_model_never_replaces_existing_installation() {
         let temp = tempfile::tempdir().unwrap();
         let models = temp.path().join("models");
-        let destination = models.join("whisper-tiny");
+        let destination = models.join("supertonic-3-int8");
         let source = temp.path().join("incomplete");
         fs::create_dir_all(&destination).unwrap();
         fs::write(destination.join("keep.txt"), "existing").unwrap();
         fs::create_dir(&source).unwrap();
-        fs::write(source.join("encoder.onnx"), "fixture").unwrap();
-        assert!(import_local_model_path(&models, "whisper-tiny", &source).is_err());
+        fs::write(source.join("vocoder.onnx"), "fixture").unwrap();
+        assert!(import_local_model_path(&models, "supertonic-3-int8", &source).is_err());
         assert_eq!(
             fs::read_to_string(destination.join("keep.txt")).unwrap(),
             "existing"

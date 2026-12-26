@@ -23,7 +23,6 @@ export interface UserProfile {
   preferred_tts_voice: number;
   preferred_tts_speed: number;
   preferred_tts_steps: number;
-  preferred_asr_model: string;
   double_xp_until: number;
 }
 
@@ -40,7 +39,6 @@ export interface ProfileSettingsPatch {
   preferred_tts_voice?: number;
   preferred_tts_speed?: number;
   preferred_tts_steps?: number;
-  preferred_asr_model?: string;
 }
 
 export interface CourseSummary {
@@ -274,7 +272,6 @@ export interface VoicePreset {
 
 export interface SpeechModelStatus {
   id: string;
-  kind: "tts" | "asr";
   family: string;
   name: string;
   size_mb: number;
@@ -312,7 +309,6 @@ export interface BootstrapState {
     mode: "smart" | "listening" | "speaking" | "review" | null;
     stories: Story[];
     configured: boolean;
-    provider: { base_url: string; model: string; has_key: boolean };
     session_only: boolean;
   };
   profile: UserProfile;
@@ -415,10 +411,8 @@ export interface PronunciationFeedback {
 
 export interface TranscriptionResult {
   text: string;
-  detected_lang: string;
-  inference_ms: number;
+  response_ms: number;
   audio_duration_sec: number;
-  model_id: string;
 }
 
 export interface PronunciationEvalResponse {

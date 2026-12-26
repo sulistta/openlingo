@@ -4,7 +4,6 @@ use crate::db::{
     FullBackup, LessonProgressRow, LocalLeagueState, MistakeRow, MonthlyChallengeRow,
     NewMistakeInput, NewVocabInput, ProfileSettingsPatch, StoryProgressRow, UserProfile,
 };
-use crate::speech::asr::TranscriptionResult;
 use crate::speech::catalog::{list_models_status, SpeechModelStatus};
 use crate::speech::downloader::{
     delete_installed_model, download_and_install_model, import_local_model_path,
@@ -14,6 +13,7 @@ use crate::speech::scoring::{
     evaluate_pronunciation_variants as score_pronunciation, grade_written_answer,
     PronunciationFeedback, TextGradeResult,
 };
+use crate::speech::transcribe::{transcribe, TranscriptionResult};
 use crate::speech::tts::{AudioCacheStats, TtsSynthesisResult};
 use crate::speech::SpeechManager;
 use serde::{Deserialize, Serialize};
@@ -166,9 +166,7 @@ pub fn get_bootstrap_state(state: State<'_, AppState>) -> Result<BootstrapState,
     let plan = db.plan(&active_course.id)?;
     let mut tutor = plan.view()?;
     active_course.units = plan.units(&active_course.accent_color);
-    let provider = db.provider()?;
-    tutor["configured"] = serde_json::json!(!provider.model.is_empty());
-    tutor["provider"] = serde_json::json!(provider);
+    tutor["configured"] = serde_json::json!(db.google_key_saved()?);
     tutor["session_only"] = serde_json::json!(cfg!(mobile));
     drop(db);
     let models = list_models_status(&state.speech.models_dir);
@@ -398,12 +396,10 @@ pub async fn download_model(
         model_id.clone(),
         move || {
             speech.tts.invalidate_model(&model);
-            speech.asr.invalidate_model(&model);
         },
     )
     .await;
     state.speech.tts.invalidate_model(&model_id);
-    state.speech.asr.invalidate_model(&model_id);
     result?;
     Ok(list_models_status(&state.speech.models_dir))
 }
@@ -416,7 +412,6 @@ pub async fn import_local_model(
 ) -> Result<Vec<SpeechModelStatus>, String> {
     let _operation = state.model_operations.lock().await;
     state.speech.tts.invalidate_model(&model_id);
-    state.speech.asr.invalidate_model(&model_id);
     let models_dir = state.speech.models_dir.clone();
     let mid = model_id.clone();
     let src = PathBuf::from(path);
@@ -424,7 +419,6 @@ pub async fn import_local_model(
         .await
         .map_err(|e| e.to_string())??;
     state.speech.tts.invalidate_model(&model_id);
-    state.speech.asr.invalidate_model(&model_id);
     Ok(list_models_status(&state.speech.models_dir))
 }
 
@@ -437,7 +431,6 @@ pub async fn delete_model(
     let speech = Arc::clone(&state.speech);
     tokio::task::spawn_blocking(move || {
         speech.tts.invalidate_model(&model_id);
-        speech.asr.invalidate_model(&model_id);
         delete_installed_model(&speech.models_dir, &model_id)?;
         Ok(list_models_status(&speech.models_dir))
     })
@@ -528,36 +521,24 @@ pub async fn evaluate_pronunciation(
     expected_text: String,
     accepted_answers: Option<Vec<String>>,
     lang: String,
-    model_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<PronunciationEvalResponse, String> {
     check_text(&expected_text, 2048)?;
     let alternatives = accepted_answers.unwrap_or_default();
     check_text_batch(&alternatives, 32, 2048)?;
-    let def_asr = {
-        let db = state.db.lock().map_err(|_| "DB lock poisoned")?;
-        db.get_profile()?.preferred_asr_model
-    };
-    let mid = model_id.unwrap_or(def_asr);
-    let speech = Arc::clone(&state.speech);
-
-    tokio::task::spawn_blocking(move || {
-        let transcription = speech
-            .asr
-            .transcribe(&pcm_samples, sample_rate, &lang, &mid)?;
-        let feedback = score_pronunciation(
-            &expected_text,
-            &alternatives,
-            &transcription.text,
-            transcription.audio_duration_sec,
-        );
-        Ok(PronunciationEvalResponse {
-            feedback,
-            transcription,
-        })
+    let key = crate::google::key(&state)?;
+    let transcription = transcribe(&pcm_samples, sample_rate, &lang, &key).await?;
+    let feedback = score_pronunciation(
+        &expected_text,
+        &alternatives,
+        &transcription.text,
+        &lang,
+        transcription.audio_duration_sec,
+    );
+    Ok(PronunciationEvalResponse {
+        feedback,
+        transcription,
     })
-    .await
-    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

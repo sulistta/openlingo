@@ -204,14 +204,133 @@ pub fn expand_contractions(normalized: &str) -> String {
     out.join(" ")
 }
 
-fn tokenize_words_or_chars(s: &str) -> Vec<String> {
+const ONES_EN: [&str; 20] = [
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+];
+const TENS_EN: [&str; 8] = [
+    "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+];
+const ONES_ES: [&str; 30] = [
+    "cero",
+    "uno",
+    "dos",
+    "tres",
+    "cuatro",
+    "cinco",
+    "seis",
+    "siete",
+    "ocho",
+    "nueve",
+    "diez",
+    "once",
+    "doce",
+    "trece",
+    "catorce",
+    "quince",
+    "dieciseis",
+    "diecisiete",
+    "dieciocho",
+    "diecinueve",
+    "veinte",
+    "veintiuno",
+    "veintidos",
+    "veintitres",
+    "veinticuatro",
+    "veinticinco",
+    "veintiseis",
+    "veintisiete",
+    "veintiocho",
+    "veintinueve",
+];
+const TENS_ES: [&str; 7] = [
+    "treinta",
+    "cuarenta",
+    "cincuenta",
+    "sesenta",
+    "setenta",
+    "ochenta",
+    "noventa",
+];
+const ONES_FR: [&str; 20] = [
+    "zero", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze",
+    "douze", "treize", "quatorze", "quinze", "seize", "dix sept", "dix huit", "dix neuf",
+];
+const TENS_FR: [&str; 5] = ["vingt", "trente", "quarante", "cinquante", "soixante"];
+const ONES_JA: [&str; 10] = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
+
+/// Spells 0 to 100 without accents or hyphens, matching normalized tokens. Transcripts
+/// write "20" where the learner was asked to say "twenty".
+fn number_words(n: usize, lang: &str) -> Option<String> {
+    let join = |tens: &str, link: &str, ones: usize, names: &[&str]| match ones {
+        0 => tens.to_string(),
+        _ => format!("{tens}{link}{}", names[ones]),
+    };
+    Some(match (lang, n) {
+        ("en", 0..=19) => ONES_EN[n].into(),
+        ("en", 20..=99) => join(TENS_EN[n / 10 - 2], " ", n % 10, &ONES_EN),
+        ("en", 100) => "one hundred".into(),
+        ("es", 0..=29) => ONES_ES[n].into(),
+        ("es", 30..=99) => join(TENS_ES[n / 10 - 3], " y ", n % 10, &ONES_ES),
+        ("es", 100) => "cien".into(),
+        ("fr", 0..=19) => ONES_FR[n].into(),
+        ("fr", 71) => "soixante et onze".into(),
+        ("fr", 80) => "quatre vingts".into(),
+        ("fr", 81..=99) => format!("quatre vingt {}", ONES_FR[n - 80]),
+        ("fr", 20..=79) => {
+            let tens = (n / 10).min(6);
+            let link = if n % 10 == 1 { " et " } else { " " };
+            join(TENS_FR[tens - 2], link, n - tens * 10, &ONES_FR)
+        }
+        ("fr", 100) => "cent".into(),
+        ("ja", 0..=9) => ONES_JA[n].into(),
+        ("ja", 10..=19) => join("十", "", n % 10, &ONES_JA),
+        ("ja", 20..=99) => join(&format!("{}十", ONES_JA[n / 10]), "", n % 10, &ONES_JA),
+        ("ja", 100) => "百".into(),
+        _ => return None,
+    })
+}
+
+fn push_token(tokens: &mut Vec<String>, token: String, lang: &str) {
+    let words = token
+        .bytes()
+        .all(|byte| byte.is_ascii_digit())
+        .then(|| token.parse().ok().and_then(|n| number_words(n, lang)))
+        .flatten();
+    match words {
+        Some(words) if lang == "ja" => tokens.extend(words.chars().map(String::from)),
+        Some(words) => tokens.extend(words.split(' ').map(String::from)),
+        None => tokens.push(token),
+    }
+}
+
+fn tokenize_words_or_chars(s: &str, lang: &str) -> Vec<String> {
+    let lang = lang.split(['-', '_']).next().unwrap_or_default();
     let norm = expand_contractions(&normalize_for_compare(s, false));
     let mut tokens = Vec::new();
     let mut latin = String::new();
     for character in norm.chars() {
         if character.is_whitespace() || is_cjk_char(character) {
             if !latin.is_empty() {
-                tokens.push(std::mem::take(&mut latin));
+                push_token(&mut tokens, std::mem::take(&mut latin), lang);
             }
             if is_cjk_char(character) {
                 tokens.push(character.to_string());
@@ -221,7 +340,7 @@ fn tokenize_words_or_chars(s: &str) -> Vec<String> {
         }
     }
     if !latin.is_empty() {
-        tokens.push(latin);
+        push_token(&mut tokens, latin, lang);
     }
     tokens.truncate(256);
     tokens
@@ -231,10 +350,11 @@ fn tokenize_words_or_chars(s: &str) -> Vec<String> {
 pub fn evaluate_pronunciation(
     expected: &str,
     transcribed: &str,
+    lang: &str,
     audio_duration_sec: f32,
 ) -> PronunciationFeedback {
-    let exp_tokens = tokenize_words_or_chars(expected);
-    let spk_tokens = tokenize_words_or_chars(transcribed);
+    let exp_tokens = tokenize_words_or_chars(expected, lang);
+    let spk_tokens = tokenize_words_or_chars(transcribed, lang);
 
     let n = exp_tokens.len();
     let m = spk_tokens.len();
@@ -360,15 +480,16 @@ pub fn evaluate_pronunciation_variants(
     expected: &str,
     alternatives: &[String],
     transcription: &str,
+    lang: &str,
     duration: f32,
 ) -> PronunciationFeedback {
-    let mut best = evaluate_pronunciation(expected, transcription, duration);
+    let mut best = evaluate_pronunciation(expected, transcription, lang, duration);
     let japanese = expected.chars().any(is_cjk_char);
     for alternative in alternatives {
         if alternative.is_empty() || (japanese && !alternative.chars().any(is_cjk_char)) {
             continue;
         }
-        let candidate = evaluate_pronunciation(alternative, transcription, duration);
+        let candidate = evaluate_pronunciation(alternative, transcription, lang, duration);
         if candidate.accuracy > best.accuracy {
             best = candidate;
         }
@@ -466,13 +587,14 @@ mod tests {
                 "おつかれさまでした",
                 &alternatives,
                 "お疲れ様でした。",
+                "ja",
                 2.0
             )
             .accuracy,
             100
         );
         assert_eq!(
-            evaluate_pronunciation("オチャヲクダサイ", "おちゃをください", 2.0).accuracy,
+            evaluate_pronunciation("オチャヲクダサイ", "おちゃをください", "ja", 2.0).accuracy,
             100
         );
         assert!(!grade_written_answer("駅へ来ます", &["駅へ行きます".into()]).correct);
@@ -482,14 +604,23 @@ mod tests {
 
     #[test]
     fn pronunciation_alignment_works() {
-        let res = evaluate_pronunciation("Good morning, thank you!", "Good morning thank you", 1.8);
+        let res = evaluate_pronunciation(
+            "Good morning, thank you!",
+            "Good morning thank you",
+            "en",
+            1.8,
+        );
         assert_eq!(res.accuracy, 100);
         assert!(res.passed);
         assert_eq!(res.words.len(), 4);
         assert!(res.words.iter().all(|w| w.status == "exact"));
 
-        let partial =
-            evaluate_pronunciation("I would like a coffee please", "I like coffee please", 2.1);
+        let partial = evaluate_pronunciation(
+            "I would like a coffee please",
+            "I like coffee please",
+            "en",
+            2.1,
+        );
         assert!(partial.accuracy < 90);
         assert!(partial.words.iter().any(|w| w.status == "missed"));
     }
@@ -517,14 +648,22 @@ mod tests {
 
     #[test]
     fn contractions_match_expanded_forms_in_speech_and_text() {
-        let speech =
-            evaluate_pronunciation("Hello, I am from Brazil.", "HELLO I'M FROM BRAZIL", 2.2);
+        let speech = evaluate_pronunciation(
+            "Hello, I am from Brazil.",
+            "HELLO I'M FROM BRAZIL",
+            "en",
+            2.2,
+        );
         assert_eq!(speech.accuracy, 100);
         assert!(speech.passed);
         assert!(speech.words.iter().all(|w| w.status == "exact"));
 
-        let reverse =
-            evaluate_pronunciation("I don't know, it's fine.", "I do not know it is fine", 2.5);
+        let reverse = evaluate_pronunciation(
+            "I don't know, it's fine.",
+            "I do not know it is fine",
+            "en",
+            2.5,
+        );
         assert_eq!(reverse.accuracy, 100);
         assert!(reverse.passed);
 
@@ -534,6 +673,30 @@ mod tests {
         );
         assert!(written.correct);
         assert_eq!(written.status, "exact");
+    }
+
+    #[test]
+    fn digits_in_transcripts_match_spoken_numbers() {
+        for (lang, expected, heard) in [
+            ("en", "I am twenty years old.", "I'm 20 years old."),
+            ("en-US", "I have twenty-one books", "I have 21 books"),
+            ("es", "Tengo dieciséis años", "Tengo 16 años"),
+            ("es", "Son treinta y dos", "Son 32"),
+            ("fr", "J'ai vingt et un ans", "J'ai 21 ans"),
+            ("fr", "soixante-dix-sept", "77"),
+            ("fr", "soixante et onze", "71"),
+            ("fr", "quatre-vingt-onze", "91"),
+            ("ja", "私は二十歳です", "私は20歳です"),
+        ] {
+            let result = evaluate_pronunciation(expected, heard, lang, 2.0);
+            assert_eq!(result.accuracy, 100, "{expected} / {heard}");
+        }
+        let wrong = evaluate_pronunciation("I am twenty", "I am 30", "en", 2.0);
+        assert!(wrong.accuracy < 100);
+        for lang in ["en", "es", "fr", "ja"] {
+            assert!((0..=100).all(|n| number_words(n, lang).is_some()));
+            assert!(number_words(101, lang).is_none());
+        }
     }
 
     #[test]
@@ -548,6 +711,7 @@ mod tests {
         let speech = evaluate_pronunciation(
             "すみません、ラーメンをください。",
             "すみません ラーメン を ください",
+            "ja",
             2.4,
         );
         assert_eq!(speech.accuracy, 100);

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { MicRecorder } from "../../lib/audio";
 import { sfx } from "../../lib/sfx";
+import { googleErrorMessage } from "../../lib/googleErrors";
 import { api, isTauri } from "../../lib/tauri";
 import type { PronunciationEvalResponse } from "../../lib/types";
 import { IDLE_LEVELS, type StudioLangCode } from "./studioContent";
@@ -87,8 +88,8 @@ export function useMicLab(micLang: StudioLangCode, micPhrase: string, isPt: bool
       if (!isTauri()) {
         setMicErr(
           isPt
-            ? "O runtime nativo Tauri é necessário para avaliação ASR ONNX offline."
-            : "Desktop/Mobile Tauri runtime required for offline ONNX ASR."
+            ? "Abra o aplicativo OpenLingo para avaliar sua fala."
+            : "Open the OpenLingo app to score your speech."
         );
         return;
       }
@@ -97,7 +98,7 @@ export function useMicLab(micLang: StudioLangCode, micPhrase: string, isPt: bool
       setEvalRes(res);
       if (res.feedback.passed || res.feedback.accuracy >= 80) sfx.correct(2);
     } catch (error) {
-      if (micSession.current === session) setMicErr(String(error));
+      if (micSession.current === session) setMicErr(googleErrorMessage(error, isPt));
     } finally {
       if (micSession.current === session) {
         evaluatingRef.current = false;

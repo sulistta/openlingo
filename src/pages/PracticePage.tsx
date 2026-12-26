@@ -8,6 +8,7 @@ import { randomShuffle } from "../lib/utils";
 import { AnimatePresence, motion } from "framer-motion";
 import { speakText, stopSpeaking } from "../lib/audio";
 import { sfx } from "../lib/sfx";
+import { googleErrorMessage } from "../lib/googleErrors";
 import { api } from "../lib/tauri";
 import { getTranslations } from "../lib/i18n";
 import type { FsrsCardView, MistakeRow } from "../lib/types";
@@ -780,7 +781,7 @@ export const PracticePage: React.FC = () => {
       if (state.activeTab === "practice" && state.boot?.active_course.id === course.id &&
           state.boot.tutor.lesson && !state.activeLesson) startLesson(state.boot.tutor.lesson);
     } catch (e) {
-      showToast(String(e), "warn");
+      showToast(googleErrorMessage(e, isPt), "warn");
     } finally {
       setPreparing(null);
     }
@@ -813,7 +814,7 @@ export const PracticePage: React.FC = () => {
     {
       mode: "speaking",
       label: t.practice.mixSpeaking,
-      meta: "ASR",
+      meta: "Gemini",
       icon: <MicIcon size={18} filled />,
       cardTone: "hover:border-[var(--success)]",
       iconTone: "bg-[var(--success-soft)] border-[var(--success)]/25 text-[var(--success-ink)]",

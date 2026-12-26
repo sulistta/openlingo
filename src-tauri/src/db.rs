@@ -33,7 +33,6 @@ pub struct UserProfile {
     pub preferred_tts_voice: i32,
     pub preferred_tts_speed: f32,
     pub preferred_tts_steps: i32,
-    pub preferred_asr_model: String,
     pub double_xp_until: i64,
 }
 
@@ -51,7 +50,6 @@ pub struct ProfileSettingsPatch {
     pub preferred_tts_voice: Option<i32>,
     pub preferred_tts_speed: Option<f32>,
     pub preferred_tts_steps: Option<i32>,
-    pub preferred_asr_model: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -278,9 +276,8 @@ impl Db {
                     date_iso TEXT PRIMARY KEY
                 );
 
-                CREATE TABLE IF NOT EXISTS ai_provider (
-                    id INTEGER PRIMARY KEY CHECK(id = 1), base_url TEXT NOT NULL,
-                    model TEXT NOT NULL, has_key INTEGER NOT NULL
+                CREATE TABLE IF NOT EXISTS google_key (
+                    id INTEGER PRIMARY KEY CHECK(id = 1)
                 );
                 CREATE TABLE IF NOT EXISTS tutor_plan (
                     id INTEGER PRIMARY KEY CHECK(id = 1), data TEXT NOT NULL
@@ -322,7 +319,6 @@ impl Db {
                     preferred_tts_voice INTEGER NOT NULL DEFAULT 0,
                     preferred_tts_speed REAL NOT NULL DEFAULT 1.0,
                     preferred_tts_steps INTEGER NOT NULL DEFAULT 6,
-                    preferred_asr_model TEXT NOT NULL DEFAULT 'whisper-tiny',
                     double_xp_until INTEGER NOT NULL DEFAULT 0
                 );
 
@@ -440,10 +436,37 @@ impl Db {
             .conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .map_err(|e| e.to_string())?;
-        if version == 0 {
-            self.conn
-                .pragma_update(None, "user_version", 1)
-                .map_err(|e| e.to_string())?;
+        if version < 2 {
+            self.write_transaction(|| {
+                let exists = |sql: &str| -> Result<bool, String> {
+                    self.conn
+                        .query_row(&format!("SELECT EXISTS({sql})"), [], |row| row.get(0))
+                        .map_err(|e| e.to_string())
+                };
+                if exists(
+                    "SELECT 1 FROM pragma_table_info('user_profile')
+                     WHERE name = 'preferred_asr_model'",
+                )? {
+                    self.conn
+                        .execute_batch("ALTER TABLE user_profile DROP COLUMN preferred_asr_model")
+                        .map_err(|e| e.to_string())?;
+                }
+                // A key saved for Google's endpoint stays in the same credential entry.
+                if exists("SELECT 1 FROM sqlite_master WHERE name = 'ai_provider'")? {
+                    if exists(&format!(
+                        "SELECT 1 FROM ai_provider WHERE has_key = 1 AND base_url = '{}'",
+                        crate::google::CHAT_API
+                    ))? {
+                        self.set_google_key_saved(true)?;
+                    }
+                    self.conn
+                        .execute_batch("DROP TABLE ai_provider")
+                        .map_err(|e| e.to_string())?;
+                }
+                self.conn
+                    .pragma_update(None, "user_version", 2)
+                    .map_err(|e| e.to_string())
+            })?;
         }
         Ok(())
     }
@@ -468,14 +491,6 @@ impl Db {
                 "UPDATE user_profile
              SET preferred_tts_model = 'supertonic-3-int8'
              WHERE id = 1 AND preferred_tts_model != 'supertonic-3-int8'",
-                [],
-            )
-            .map_err(|e| e.to_string())?;
-        self.conn
-            .execute(
-                "UPDATE user_profile
-             SET preferred_asr_model = 'whisper-tiny'
-             WHERE id = 1 AND preferred_asr_model NOT IN ('whisper-tiny', 'whisper-base')",
                 [],
             )
             .map_err(|e| e.to_string())?;
@@ -783,28 +798,24 @@ impl Db {
         Ok(())
     }
 
-    pub fn provider(&self) -> Result<crate::provider::Settings, String> {
+    pub fn google_key_saved(&self) -> Result<bool, String> {
         self.conn
-            .query_row(
-                "SELECT base_url,model,has_key FROM ai_provider WHERE id=1",
-                [],
-                |row| {
-                    Ok(crate::provider::Settings {
-                        base_url: row.get(0)?,
-                        model: row.get(1)?,
-                        has_key: row.get(2)?,
-                    })
-                },
-            )
-            .optional()
-            .map(Option::unwrap_or_default)
+            .query_row("SELECT EXISTS(SELECT 1 FROM google_key)", [], |row| {
+                row.get(0)
+            })
             .map_err(|e| e.to_string())
     }
 
-    pub fn save_provider(&self, settings: &crate::provider::Settings) -> Result<(), String> {
-        self.conn.execute("INSERT OR REPLACE INTO ai_provider (id,base_url,model,has_key) VALUES (1,?1,?2,?3)",
-            params![settings.base_url,settings.model,settings.has_key]).map_err(|e| e.to_string())?;
-        Ok(())
+    pub fn set_google_key_saved(&self, saved: bool) -> Result<(), String> {
+        let sql = if saved {
+            "INSERT OR IGNORE INTO google_key (id) VALUES (1)"
+        } else {
+            "DELETE FROM google_key"
+        };
+        self.conn
+            .execute(sql, [])
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
 
     pub fn plan(&self, course_id: &str) -> Result<crate::tutor::Plan, String> {
@@ -857,7 +868,7 @@ impl Db {
                         last_heart_regen_at, streak_days, best_streak, last_study_date,
                         streak_freezes, daily_goal_xp, zen_mode, sound_effects, auto_play_audio,
                         dark_mode, mascot_accessory, preferred_tts_model, preferred_tts_voice,
-                        preferred_tts_speed, preferred_tts_steps, preferred_asr_model, double_xp_until
+                        preferred_tts_speed, preferred_tts_steps, double_xp_until
                  FROM user_profile WHERE id = 1",
                 [],
                 |r| {
@@ -896,10 +907,7 @@ impl Db {
                         preferred_tts_voice: r.get(19)?,
                         preferred_tts_speed: r.get(20)?,
                         preferred_tts_steps: r.get(21)?,
-                        preferred_asr_model: crate::speech::catalog::normalize_asr_model_id(
-                            &r.get::<_, String>(22)?,
-                        ),
-                        double_xp_until: r.get(23)?,
+                        double_xp_until: r.get(22)?,
                     })
                 },
             )
@@ -957,8 +965,7 @@ impl Db {
                         preferred_tts_model = ?9,
                         preferred_tts_voice = ?10,
                         preferred_tts_speed = ?11,
-                        preferred_tts_steps = ?12,
-                        preferred_asr_model = ?13
+                        preferred_tts_steps = ?12
                      WHERE id = 1",
                     params![
                         patch.display_name.unwrap_or(cur.display_name),
@@ -997,9 +1004,6 @@ impl Db {
                             .preferred_tts_steps
                             .unwrap_or(cur.preferred_tts_steps)
                             .clamp(3, 12),
-                        crate::speech::catalog::normalize_asr_model_id(
-                            &patch.preferred_asr_model.unwrap_or(cur.preferred_asr_model),
-                        ),
                     ],
                 )
                 .map_err(|e| e.to_string())?;
@@ -2418,8 +2422,8 @@ impl Db {
                 best_streak = ?10, last_study_date = ?11, streak_freezes = ?12, daily_goal_xp = ?13,
                 zen_mode = ?14, sound_effects = ?15, auto_play_audio = ?16, dark_mode = ?17,
                 mascot_accessory = ?18, preferred_tts_model = ?19, preferred_tts_voice = ?20,
-                preferred_tts_speed = ?21, preferred_tts_steps = ?22, preferred_asr_model = ?23,
-                double_xp_until = ?24
+                preferred_tts_speed = ?21, preferred_tts_steps = ?22,
+                double_xp_until = ?23
              WHERE id = 1",
             params![
                 p.display_name,
@@ -2444,7 +2448,6 @@ impl Db {
                 p.preferred_tts_voice,
                 p.preferred_tts_speed,
                 p.preferred_tts_steps,
-                p.preferred_asr_model,
                 p.double_xp_until,
             ],
         )
@@ -2564,6 +2567,59 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upgrade_drops_old_model_settings_and_keeps_progress() {
+        for (base_url, has_key, keeps_key) in [
+            (crate::google::CHAT_API, 1, true),
+            (crate::google::CHAT_API, 0, false),
+            ("https://api.openai.com/v1", 1, false),
+        ] {
+            let temp = tempfile::tempdir().unwrap();
+            let path = temp.path().join("openlingo.db");
+            let db = Db::open(&path).unwrap();
+            db.conn
+            .execute_batch(&format!(
+                "ALTER TABLE user_profile
+                 ADD COLUMN preferred_asr_model TEXT NOT NULL DEFAULT 'whisper-tiny';
+                 UPDATE user_profile SET xp = 420, double_xp_until = 77;
+                 CREATE TABLE ai_provider (id INTEGER PRIMARY KEY, base_url TEXT, model TEXT, has_key INTEGER);
+                 INSERT INTO ai_provider VALUES (1, '{base_url}', 'old', {has_key});
+                 PRAGMA user_version = 1;"
+            ))
+            .unwrap();
+            drop(db);
+            for _ in 0..2 {
+                let db = Db::open(&path).unwrap();
+                let profile = db.get_profile().unwrap();
+                assert_eq!((profile.xp, profile.double_xp_until), (420, 77));
+                assert!(db
+                    .conn
+                    .prepare("SELECT preferred_asr_model FROM user_profile")
+                    .is_err());
+                assert!(db.conn.prepare("SELECT * FROM ai_provider").is_err());
+                assert_eq!(db.google_key_saved().unwrap(), keeps_key);
+            }
+        }
+    }
+
+    #[test]
+    fn older_backups_restore_and_never_carry_the_google_key() {
+        let mut db = Db::open_in_memory().unwrap();
+        db.set_google_key_saved(true).unwrap();
+        db.set_google_key_saved(true).unwrap();
+        let mut backup = serde_json::to_value(db.export_backup().unwrap()).unwrap();
+        assert!(!backup.to_string().contains("google_key"));
+        backup["profile"]["preferred_asr_model"] = "whisper-base".into();
+        backup["profile"]["xp"] = 55.into();
+        let profile = db
+            .import_backup(serde_json::from_value(backup).unwrap())
+            .unwrap();
+        assert_eq!(profile.xp, 55);
+        assert!(db.google_key_saved().unwrap());
+        db.set_google_key_saved(false).unwrap();
+        assert!(!db.google_key_saved().unwrap());
+    }
 
     #[test]
     fn story_retries_only_reward_one_attempt() {

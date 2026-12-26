@@ -21,7 +21,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("generates once and launches a cached lesson even without the provider", async () => {
+it("generates once and launches a cached lesson even without a key", async () => {
   const boot = {
     active_course: { id: "ai_es_from_pt", title_pt: "Espanhol" },
     profile: { ui_lang: "pt-BR" },
@@ -47,35 +47,25 @@ it("generates once and launches a cached lesson even without the provider", asyn
   }
 });
 
-it("lists the selected provider's models and saves the choice without forwarding the old key", async () => {
+it("asks for the Google key before generating and explains generation errors", async () => {
   const boot = {
-    active_course: { id: "ai_es_from_pt", title_pt: "Espanhol" },
-    profile: { ui_lang: "pt-BR" },
-    tutor: { configured: true, completed: 0, review: [], lesson: null,
-      provider: { base_url: "https://api.openai.com/v1", model: "original", has_key: true } },
-  } as BootstrapState;
-  const list = vi.spyOn(api, "providerModels").mockResolvedValue(["local-chat"]);
-  const save = vi.spyOn(api, "saveProvider").mockResolvedValue();
+    active_course: { id: "ai_es_from_pt", title_pt: "Espanhol" }, profile: { ui_lang: "pt-BR" },
+    tutor: { configured: false, completed: 0, review: [], lesson: null },
+  } as unknown as BootstrapState;
+  const prepare = vi.spyOn(api, "prepareLesson").mockRejectedValue("google_quota");
   useAppStore.setState({ boot, refresh: vi.fn(), showToast: vi.fn() });
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   try {
     act(() => root.render(<TutorPage />));
-    const service = host.querySelector("select")!;
-    const base_url = "http://127.0.0.1:1234/v1";
-    act(() => {
-      service.value = base_url;
-      service.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    await act(async () => host.querySelector<HTMLButtonElement>('form button[type="button"]')!.click());
-    expect(list).toHaveBeenCalledWith({ base_url, model: "", api_key: "" });
-    const models = host.querySelectorAll("select")[1];
-    act(() => {
-      models.value = "local-chat";
-      models.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    await act(async () => host.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
-    expect(save).toHaveBeenCalledWith({ base_url, model: "local-chat", api_key: "" });
+    const generate = () => host.querySelector<HTMLButtonElement>("section > button:last-child")!;
+    expect(host.querySelector('input[type="password"]')).not.toBeNull();
+    expect(generate().disabled).toBe(true);
+    act(() => useAppStore.setState({ boot: { ...boot, tutor: { ...boot.tutor, configured: true } } }));
+    expect(host.querySelector('input[type="password"]')).toBeNull();
+    await act(async () => generate().click());
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("O limite de uso do Gemini foi atingido");
   } finally {
     act(() => root.unmount());
     host.remove();

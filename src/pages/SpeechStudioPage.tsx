@@ -17,6 +17,7 @@ import {
   TAB_TRANSITION,
 } from "../lib/motion";
 import { sfx } from "../lib/sfx";
+import { googleErrorMessage } from "../lib/googleErrors";
 import { api } from "../lib/tauri";
 import type { PronunciationEvalResponse, SpeechModelStatus } from "../lib/types";
 import { useAppStore } from "../store/useAppStore";
@@ -58,7 +59,7 @@ import {
 } from "../components/MotionPrimitives";
 
 export const SpeechStudioPage: React.FC = () => {
-  const { boot, downloads, refresh, updateSettings, showToast, setDownloadProgress } = useAppStore();
+  const { boot, downloads, refresh, updateSettings, showToast, setDownloadProgress, setTab: openPage } = useAppStore();
   const [tab, setTab] = useState<StudioTab>("models");
 
   // Models tab state
@@ -98,25 +99,17 @@ export const SpeechStudioPage: React.FC = () => {
   );
 
   if (!boot) return null;
-  const { profile, models, cache_stats } = boot;
+  const { profile, models, cache_stats, tutor: { configured: speechReady } } = boot;
   const t = getTranslations(profile.ui_lang);
   const isPt = profile.ui_lang !== "en";
 
-  const ttsModels = models.filter((m) => m.kind === "tts");
-  const asrModels = models.filter((m) => m.kind === "asr");
   const activeTtsModel =
-    ttsModels.find((m) => m.id === profile.preferred_tts_model) || ttsModels[0];
+    models.find((m) => m.id === profile.preferred_tts_model) || models[0];
   const installedTtsModel =
-    ttsModels.find((m) => m.id === profile.preferred_tts_model && m.installed) ||
-    ttsModels.find((m) => m.installed);
-  const installedAsrModel =
-    asrModels.find((m) => m.id === profile.preferred_asr_model && m.installed) ||
-    asrModels.find((m) => m.installed);
+    models.find((m) => m.id === profile.preferred_tts_model && m.installed) ||
+    models.find((m) => m.installed);
   const anyTtsInstalled = Boolean(installedTtsModel);
-  const anyAsrInstalled = Boolean(installedAsrModel);
-  const installedTtsCount = ttsModels.filter((m) => m.installed).length;
-  const installedAsrCount = asrModels.filter((m) => m.installed).length;
-  const totalInstalledCount = installedTtsCount + installedAsrCount;
+  const installedTtsCount = models.filter((m) => m.installed).length;
 
   const stopAllAudio = () => {
     pgSeqRef.current += 1;
@@ -188,9 +181,7 @@ export const SpeechStudioPage: React.FC = () => {
   const handleSetActiveModel = async (m: SpeechModelStatus) => {
     sfx.tap();
     try {
-      if (!(await updateSettings(
-        m.kind === "tts" ? { preferred_tts_model: m.id } : { preferred_asr_model: m.id }
-      ))) return;
+      if (!(await updateSettings({ preferred_tts_model: m.id }))) return;
       showToast(isPt ? `${m.name} definido como ativo!` : `${m.name} is now active!`);
     } catch (e) {
       showToast(String(e));
@@ -360,12 +351,8 @@ export const SpeechStudioPage: React.FC = () => {
       dl && (dl.stage === "downloading" || dl.stage === "extracting")
     );
     const hasDownloadError = Boolean(dl && dl.stage === "error" && dl.error);
-    const isActive =
-      m.kind === "tts"
-        ? profile.preferred_tts_model === m.id
-        : profile.preferred_asr_model === m.id;
+    const isActive = profile.preferred_tts_model === m.id;
     const isActiveInstalled = isActive && m.installed;
-    const isTts = m.kind === "tts";
 
     return (
       <motion.div
@@ -383,16 +370,10 @@ export const SpeechStudioPage: React.FC = () => {
               className={`icon-plinth w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 border ${
                 isActiveInstalled
                   ? "bg-[var(--teal-soft)] border-[var(--teal)]/35 text-[var(--teal-ink)]"
-                  : isTts
-                  ? "bg-[var(--cobalt-soft)] border-[var(--cobalt)]/25 text-[var(--cobalt-ink)]"
-                  : "bg-[var(--teal-soft)] border-[var(--teal)]/25 text-[var(--teal-ink)]"
+                  : "bg-[var(--cobalt-soft)] border-[var(--cobalt)]/25 text-[var(--cobalt-ink)]"
               }`}
             >
-              {isTts ? (
-                <VolumeIcon size={22} filled={isActiveInstalled} />
-              ) : (
-                <MicIcon size={22} filled={isActiveInstalled} />
-              )}
+              <VolumeIcon size={22} filled={isActiveInstalled} />
             </div>
 
             <div className="min-w-0">
@@ -604,19 +585,11 @@ export const SpeechStudioPage: React.FC = () => {
                 ) : (
                   <button
                     type="button"
-                    onClick={() => switchStudioTab(isTts ? "playground" : "mic")}
+                    onClick={() => switchStudioTab("playground")}
                     className="btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[var(--teal-ink)] border-[var(--teal)]/40 bg-[var(--teal-soft)] font-bold text-xs"
                   >
-                    {isTts ? <VolumeIcon size={14} /> : <MicIcon size={14} />}
-                    <span>
-                      {isTts
-                        ? isPt
-                          ? "Testar no Estúdio"
-                          : "Test in Playground"
-                        : isPt
-                        ? "Testar no Lab"
-                        : "Test in Mic Lab"}
-                    </span>
+                    <VolumeIcon size={14} />
+                    <span>{isPt ? "Testar no Estúdio" : "Test in Playground"}</span>
                     <ChevronRightIcon size={13} />
                   </button>
                 )}
@@ -649,7 +622,7 @@ export const SpeechStudioPage: React.FC = () => {
       badge:
         activeDownloadsCount > 0
           ? `${activeDownloadsCount}`
-          : `${totalInstalledCount}/${models.length}`,
+          : `${installedTtsCount}/${models.length}`,
       badgeTone: activeDownloadsCount > 0 ? "brand" : "neutral",
       icon: (active) =>
         activeDownloadsCount > 0 ? (
@@ -721,7 +694,7 @@ export const SpeechStudioPage: React.FC = () => {
               aria-hidden="true"
               className="h-2 w-2 rounded-full bg-[var(--teal)] shrink-0"
             />
-            <span>{isPt ? "ONNX Local · 100% Offline" : "Local ONNX · 100% Offline"}</span>
+            <span>{isPt ? "Vozes offline · Fala pelo Gemini" : "Offline voices · Speech by Gemini"}</span>
           </span>
         }
       />
@@ -768,35 +741,31 @@ export const SpeechStudioPage: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => switchStudioTab(anyAsrInstalled ? "mic" : "models")}
+            onClick={() => (speechReady ? switchStudioTab("mic") : openPage("settings"))}
             className="group inline-flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--cobalt)] shadow-xs active:translate-y-[1px] transition-all text-xs font-bold cursor-pointer"
           >
             <span
               className={`icon-plinth w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                anyAsrInstalled
+                speechReady
                   ? "bg-[var(--cobalt-soft)] border-[var(--cobalt)]/30 text-[var(--cobalt-ink)]"
                   : "bg-[var(--mango-soft)] border-[var(--mango)]/35 text-[var(--mango-ink)]"
               }`}
             >
               <MicIcon
                 size={14}
-                filled={anyAsrInstalled}
+                filled={speechReady}
                 animated={recording}
               />
             </span>
             <span
               aria-hidden="true"
               className={`inline-flex rounded-full h-2 w-2 shrink-0 ${
-                anyAsrInstalled ? "bg-[var(--success)]" : "bg-[var(--mango)]"
+                speechReady ? "bg-[var(--success)]" : "bg-[var(--mango)]"
               }`}
             />
-            <span className="text-[var(--ink-muted)]">ASR:</span>
+            <span className="text-[var(--ink-muted)]">{isPt ? "Fala:" : "Speech:"}</span>
             <span className="text-[var(--ink)] truncate max-w-[180px]">
-              {installedAsrModel
-                ? installedAsrModel.name
-                : isPt
-                ? "Não instalado"
-                : "Not installed"}
+              {speechReady ? "Gemini" : isPt ? "Adicionar chave" : "Add key"}
             </span>
             <ChevronRightIcon
               size={13}
@@ -861,24 +830,24 @@ export const SpeechStudioPage: React.FC = () => {
                   </div>
                   <div>
                     <p className="font-display text-sm font-bold text-[var(--ink)] leading-tight">
-                      {isPt ? "Pacote de Voz & Escuta Offline" : "Offline Speech & Listening Suite"}
+                      {isPt ? "Vozes offline" : "Offline voices"}
                     </p>
                     <p className="text-xs font-medium text-[var(--ink-muted)]">
-                      {totalInstalledCount}/{models.length}{" "}
+                      {installedTtsCount}/{models.length}{" "}
                       {isPt ? "modelos instalados localmente" : "models installed locally"}
                     </p>
                   </div>
                 </div>
                 <FlatBadge
-                  tone={totalInstalledCount === models.length && models.length > 0 ? "success" : "brand"}
+                  tone={installedTtsCount === models.length && models.length > 0 ? "success" : "brand"}
                   className="tabular-nums"
                 >
-                  {Math.round((totalInstalledCount / Math.max(1, models.length)) * 100)}%
+                  {Math.round((installedTtsCount / Math.max(1, models.length)) * 100)}%
                 </FlatBadge>
               </div>
               <ProgressBar
-                value={(totalInstalledCount / Math.max(1, models.length)) * 100}
-                tone={totalInstalledCount === models.length && models.length > 0 ? "success" : "brand"}
+                value={(installedTtsCount / Math.max(1, models.length)) * 100}
+                tone={installedTtsCount === models.length && models.length > 0 ? "success" : "brand"}
                 heightClass="h-2.5"
               />
             </section>
@@ -902,7 +871,7 @@ export const SpeechStudioPage: React.FC = () => {
                   </div>
                 </div>
                 <FlatBadge tone="neutral" className="tabular-nums">
-                  {installedTtsCount}/{ttsModels.length} {t.speech.installed}
+                  {installedTtsCount}/{models.length} {t.speech.installed}
                 </FlatBadge>
               </div>
 
@@ -912,40 +881,7 @@ export const SpeechStudioPage: React.FC = () => {
                 animate="animate"
                 className="flex flex-col gap-3"
               >
-                {ttsModels.map(renderModelCard)}
-              </motion.div>
-            </section>
-
-            {/* ASR Models Section */}
-            <section className="flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-3 flex-wrap">
-                <div className="flex items-center gap-2.5">
-                  <div className="icon-plinth w-11 h-11 rounded-xl bg-[var(--teal-soft)] border-[var(--teal)]/25 flex items-center justify-center shrink-0">
-                    <EmblemIcon name="mic_studio" size={28} />
-                  </div>
-                  <div>
-                    <h3 className="font-display text-xl font-bold leading-tight">
-                      {t.speech.asrSection}
-                    </h3>
-                    <p className="text-xs font-medium text-[var(--ink-muted)]">
-                      {isPt
-                        ? "Reconhecimento local para avaliação de pronúncia palavra a palavra"
-                        : "Local speech recognition for word-by-word pronunciation scoring"}
-                    </p>
-                  </div>
-                </div>
-                <FlatBadge tone="neutral" className="tabular-nums">
-                  {installedAsrCount}/{asrModels.length} {t.speech.installed}
-                </FlatBadge>
-              </div>
-
-              <motion.div
-                variants={STAGGER_CONTAINER}
-                initial="initial"
-                animate="animate"
-                className="flex flex-col gap-3"
-              >
-                {asrModels.map(renderModelCard)}
+                {models.map(renderModelCard)}
               </motion.div>
             </section>
 
@@ -1588,8 +1524,8 @@ export const SpeechStudioPage: React.FC = () => {
             exit="exit"
             className="flex flex-col gap-5"
           >
-            {/* Missing ASR Warning Callout */}
-            {!anyAsrInstalled && (
+            {/* Missing speech key */}
+            {!speechReady && (
               <div className="p-4 rounded-2xl bg-[var(--mango-soft)] border-2 border-[var(--mango)]/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-start gap-2.5 text-xs font-semibold text-[var(--mango-ink)]">
                   <AlertCircleIcon
@@ -1597,15 +1533,14 @@ export const SpeechStudioPage: React.FC = () => {
                     filled
                     className="text-[var(--mango)] shrink-0 mt-0.5"
                   />
-                  <span className="leading-relaxed">{t.speech.noAsrInstalled}</span>
+                  <span className="leading-relaxed">{googleErrorMessage("google_key_missing", isPt)}</span>
                 </div>
                 <button
                   type="button"
-                  onClick={() => switchStudioTab("models")}
-                  className="btn-tactile btn-gold self-start sm:self-auto shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 font-bold text-xs"
+                  onClick={() => openPage("settings")}
+                  className="btn-tactile btn-gold self-start sm:self-auto shrink-0 px-3.5 py-2 font-bold text-xs"
                 >
-                  <DownloadIcon size={14} />
-                  <span>{t.speech.tabModels}</span>
+                  {t.settings.title}
                 </button>
               </div>
             )}
@@ -1707,17 +1642,13 @@ export const SpeechStudioPage: React.FC = () => {
                       className={`h-2 w-2 rounded-full shrink-0 ${
                         recording
                           ? "bg-[var(--coral)]"
-                          : anyAsrInstalled
+                          : speechReady
                           ? "bg-[var(--success)]"
                           : "bg-[var(--mango)]"
                       }`}
                     />
                     <span className="truncate max-w-[200px]">
-                      {installedAsrModel
-                        ? installedAsrModel.name
-                        : isPt
-                        ? "ASR Offline não instalado"
-                        : "Offline ASR missing"}
+                      {speechReady ? "Gemini" : isPt ? "Chave não configurada" : "Key not set"}
                     </span>
                   </div>
                 </div>
@@ -1897,7 +1828,7 @@ export const SpeechStudioPage: React.FC = () => {
               <AnimatePresence>
                 {evalRes && (
                   <motion.div
-                    key={`${evalRes.transcription.text}-${evalRes.transcription.inference_ms}`}
+                    key={`${evalRes.transcription.text}-${evalRes.transcription.response_ms}`}
                     initial={{ opacity: 0, y: 12, scale: 0.98 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: -8 }}
@@ -1958,17 +1889,17 @@ export const SpeechStudioPage: React.FC = () => {
 
                           <div className="card-subtle p-3 flex flex-col gap-0.5">
                             <span className="text-xs font-bold text-[var(--ink-muted)]">
-                              {isPt ? "Inferência Local" : "Offline Inference"}
+                              {isPt ? "Tempo de resposta" : "Response time"}
                             </span>
                             <div className="font-display text-lg font-bold tabular-nums text-[var(--cobalt-ink)] inline-flex items-center gap-1">
                               <ZapIcon size={15} filled />
                               <AnimatedCounter
-                                value={Math.round(evalRes.transcription.inference_ms)}
+                                value={Math.round(evalRes.transcription.response_ms)}
                                 suffix=" ms"
                               />
                             </div>
                             <span className="text-xs font-medium text-[var(--ink-muted)] truncate">
-                              {evalRes.transcription.model_id}
+                              Gemini
                             </span>
                           </div>
 
@@ -1980,7 +1911,7 @@ export const SpeechStudioPage: React.FC = () => {
                               {evalRes.transcription.audio_duration_sec.toFixed(1)}s
                             </div>
                             <span className="text-xs font-semibold text-[var(--ink-muted)] uppercase">
-                              {evalRes.transcription.detected_lang || micLang}
+                              {micLang}
                             </span>
                           </div>
                         </div>

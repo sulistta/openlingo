@@ -45,8 +45,7 @@ impl VoicePreset {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SpeechModelSpec {
     pub id: String,
-    pub kind: String,   // "tts" | "asr"
-    pub family: String, // "supertonic" | "whisper"
+    pub family: String,
     pub name: String,
     pub size_mb: u32,
     pub languages: Vec<String>,
@@ -199,7 +198,6 @@ pub fn get_model_catalog() -> Vec<SpeechModelSpec> {
     vec![
         SpeechModelSpec {
             id: "supertonic-3-int8".into(),
-            kind: "tts".into(),
             family: "supertonic".into(),
             name: "Supertonic 3 Multilingual (int8)".into(),
             size_mb: 123,
@@ -226,56 +224,6 @@ pub fn get_model_catalog() -> Vec<SpeechModelSpec> {
             archive_sha256: "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427",
             voices: supertonic_voices(),
         },
-        SpeechModelSpec {
-            id: "whisper-tiny".into(),
-            kind: "asr".into(),
-            family: "whisper".into(),
-            name: "Whisper Tiny Multilingual (int8)".into(),
-            size_mb: 111,
-            languages: vec![
-                "en".into(),
-                "es".into(),
-                "fr".into(),
-                "pt".into(),
-                "ja".into(),
-                "99 langs".into(),
-            ],
-            recommended: true,
-            description_pt: "Reconhecimento de fala offline rápido e leve em 99 idiomas para avaliar sua pronúncia em tempo real.".into(),
-            description_en: "Fast, lightweight offline speech recognition across 99 languages for real-time pronunciation scoring.".into(),
-            speed_badge: "Fast CPU".into(),
-            quality_badge: "99 Languages".into(),
-            download_url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2".into(),
-            archive_filename: "sherpa-onnx-whisper-tiny.tar.bz2".into(),
-            archive_bytes: 116_204_861,
-            archive_sha256: "c46116994e539aa165266d96b325252728429c12535eb9d8b6a2b10f129e66b1",
-            voices: vec![],
-        },
-        SpeechModelSpec {
-            id: "whisper-base".into(),
-            kind: "asr".into(),
-            family: "whisper".into(),
-            name: "Whisper Base Multilingual (int8)".into(),
-            size_mb: 198,
-            languages: vec![
-                "en".into(),
-                "es".into(),
-                "fr".into(),
-                "pt".into(),
-                "ja".into(),
-                "99 langs".into(),
-            ],
-            recommended: false,
-            description_pt: "Maior precisão para frases longas, sotaques variados e japonês/francês em 99 idiomas.".into(),
-            description_en: "Higher recognition precision for longer phrases and diverse accents across 99 languages.".into(),
-            speed_badge: "Balanced CPU".into(),
-            quality_badge: "High Precision".into(),
-            download_url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.tar.bz2".into(),
-            archive_filename: "sherpa-onnx-whisper-base.tar.bz2".into(),
-            archive_bytes: 207_557_382,
-            archive_sha256: "911b2083efd7c0dca2ac3b358b75222660dc09fb716d64fbfc417ba6c99ff3de",
-            voices: vec![],
-        },
     ]
 }
 
@@ -299,13 +247,6 @@ pub fn language_code(tag: &str) -> Result<String, String> {
 
 pub fn normalize_tts_model_id(_id: &str) -> String {
     "supertonic-3-int8".to_string()
-}
-
-pub fn normalize_asr_model_id(id: &str) -> String {
-    match id {
-        "whisper-base" => "whisper-base".to_string(),
-        _ => "whisper-tiny".to_string(),
-    }
 }
 
 pub fn find_model_spec(model_id: &str) -> Option<SpeechModelSpec> {
@@ -349,13 +290,6 @@ pub fn model_files_present(spec: &SpeechModelSpec, dir: &Path) -> bool {
                 ]
                 .iter()
                 .all(|stem| has(&format!("{stem}.onnx")) || has(&format!("{stem}.int8.onnx")))
-        }
-        "whisper" => {
-            ["encoder", "decoder"].iter().all(|part| {
-                names
-                    .iter()
-                    .any(|name| name.contains(part) && name.ends_with(".onnx"))
-            }) && names.iter().any(|name| name.ends_with("tokens.txt"))
         }
         _ => false,
     }

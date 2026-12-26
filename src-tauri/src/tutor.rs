@@ -1,3 +1,4 @@
+use crate::google;
 use crate::{
     commands::AppState,
     courses::{
@@ -8,7 +9,10 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::{collections::HashSet, time::Duration};
+use std::{
+    collections::HashSet,
+    hash::{BuildHasher, RandomState},
+};
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -121,6 +125,31 @@ struct Card {
 
 const UNIT_SIZE: u32 = 4;
 
+impl Batch {
+    /// True when an item gives its answer away or fills a gap with the whole sentence.
+    fn flawed(&self) -> bool {
+        self.items.iter().any(|q| {
+            let answer = q
+                .answer
+                .trim()
+                .trim_end_matches(['.', '?', '!', '。', '？', '！']);
+            let context = q
+                .source
+                .split("___")
+                .map(str::trim)
+                .max_by_key(|part| part.len());
+            !answer.is_empty()
+                && (q
+                    .alternative
+                    .to_lowercase()
+                    .contains(&answer.to_lowercase())
+                    || (q.format == "fill"
+                        && (q.question.contains("___")
+                            || context.is_some_and(|c| c.len() > 3 && q.answer.contains(c)))))
+        })
+    }
+}
+
 impl Item {
     fn game_format(&self) -> bool {
         matches!(
@@ -176,6 +205,22 @@ impl Item {
 }
 
 impl Plan {
+    async fn generate(
+        &self,
+        context: &serde_json::Value,
+        mode: Mode,
+        key: &str,
+    ) -> Result<Batch, String> {
+        let mut batch = generate(context, key).await?;
+        batch.mode = mode;
+        self.adapt(&mut batch, chrono::Utc::now().timestamp());
+        Self::validate_batch(&batch, self.levels())?;
+        if batch.flawed() {
+            return Err("invalid_lesson".into());
+        }
+        Ok(batch)
+    }
+
     fn profile(&self) -> serde_json::Value {
         let mut result = json!({});
         for k in SKILLS {
@@ -285,11 +330,11 @@ impl Plan {
                 .iter()
                 .any(|q| !matches!(q.format.as_str(), "" | "choice"))
         {
-            return Err("Placement requires choices".into());
+            return Err("invalid_lesson".into());
         }
         let games: Vec<_> = batch.items.iter().filter(|q| q.game_format()).collect();
         if games.len() > 2 || (games.len() == 2 && games[0].format == games[1].format) {
-            return Err("Use at most two distinct vocabulary games".into());
+            return Err("invalid_lesson".into());
         }
         if !games.is_empty() {
             let left = batch
@@ -303,7 +348,7 @@ impl Plan {
                 .map(|q| q.translation.trim().to_lowercase())
                 .collect::<HashSet<_>>();
             if left.len() != batch.items.len() || right.len() != batch.items.len() {
-                return Err("Ambiguous vocabulary pairs".into());
+                return Err("invalid_lesson".into());
             }
         }
         if batch.next_topics.len() > 4
@@ -330,7 +375,7 @@ impl Plan {
                     || !q.valid_format(batch.mode)
             })
         {
-            return Err("Invalid lesson from model. Try again.".into());
+            return Err("invalid_lesson".into());
         }
         Ok(())
     }
@@ -745,82 +790,203 @@ impl Plan {
     }
 }
 
-fn endpoint(base: &str) -> Result<reqwest::Url, String> {
-    crate::provider::endpoint(base, "chat/completions")
+const MODEL: &str = "gemini-3.5-flash-lite";
+
+/// JSON schema matching `Plan::validate_batch`, so each exercise format carries its own fields.
+fn response_schema(context: &serde_json::Value) -> serde_json::Value {
+    let text = |description: &str| {
+        let description = ["source_language", "target_language", "ui_language"]
+            .iter()
+            .fold(description.to_owned(), |text, name| {
+                let code = context[name].as_str().unwrap_or_default();
+                text.replace(name, &format!("{name} ({code})"))
+            });
+        json!({"type": "string", "description": description})
+    };
+    let list = |min: usize, max: usize, description: &str| {
+        json!({"type": "array", "items": {"type": "string"},
+            "minItems": min, "maxItems": max, "description": description})
+    };
+    let item = |formats: &[&str], fields: Vec<(&str, serde_json::Value)>| {
+        let mut all = vec![];
+        if !formats.is_empty() {
+            all.push(("format", json!({"type": "string", "enum": formats})));
+        }
+        all.extend([
+            ("level", json!({"type": "string", "enum": LEVELS})),
+            ("skill", text("Skill practiced, in ui_language")),
+            (
+                "term",
+                text("Useful target_language word or short phrase from this item"),
+            ),
+            ("translation", text("The term in source_language")),
+        ]);
+        all.extend(fields);
+        all.push(("explanation", text("One sentence in ui_language")));
+        let required: Vec<_> = all.iter().map(|(name, _)| *name).collect();
+        let properties: serde_json::Map<_, _> = all
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.clone()))
+            .collect();
+        json!({"type": "object", "properties": properties, "required": required})
+    };
+    let wrong = || {
+        (
+            "distractors",
+            list(
+                3,
+                3,
+                "Three different wrong choices a learner could believe, using real words in natural sentences. None may also be acceptable",
+            ),
+        )
+    };
+    let alternative = || {
+        (
+            "alternative",
+            text("Written question for use without audio: ask in ui_language how to say the answer, giving only its source_language meaning. Never quote the answer"),
+        )
+    };
+    let instruction = || {
+        (
+            "question",
+            text("Short instruction in ui_language, without the answer"),
+        )
+    };
+    let sentence = || ("answer", text("Short natural target_language sentence"));
+    let items = match context["mode"].as_str() {
+        Some("story") => item(
+            &[],
+            vec![
+                ("passage", text("Next short scene in target_language")),
+                ("question", text("Comprehension question about this scene")),
+                ("answer", text("Correct choice")),
+                wrong(),
+            ],
+        ),
+        Some("listening" | "speaking") => {
+            item(&[], vec![instruction(), sentence(), wrong(), alternative()])
+        }
+        _ if context["placement"] == true => item(
+            &[],
+            vec![
+                (
+                    "question",
+                    text("Self-contained question in target_language"),
+                ),
+                ("answer", text("Correct choice")),
+                wrong(),
+            ],
+        ),
+        _ => json!({"anyOf": [
+            item(&["choice"], vec![
+                ("question", text("Self-contained question answered by reading alone. Never mention audio")),
+                ("answer", text("Correct choice")),
+                wrong(),
+            ]),
+            item(&["fill"], vec![
+                ("question", text("Short instruction in ui_language")),
+                ("meaning", text("The complete sentence in source_language, without a gap")),("source", text("The same sentence in target_language with exactly one ___ gap")),
+                ("answer", text("Only the words that replace ___")),
+                wrong(),
+            ]),
+            item(&["dialogue"], vec![
+                instruction(),
+                ("source", text("First speaker's line in target_language")),
+                ("answer", text("The other speaker's reply")),
+                wrong(),
+            ]),
+            item(&["translate", "bank"], vec![
+                instruction(),
+                ("source", text("Short phrase in source_language")),
+                ("answer", text("Its target_language translation")),
+                ("variants", list(0, 5, "Other correct target_language translations")),
+            ]),
+            item(
+                &["listen_select", "listen_type", "speak_repeat"],
+                vec![instruction(), sentence(), wrong(), alternative()],
+            ),
+            item(&["match", "memory", "letters", "verdict"], vec![instruction()]),
+        ]}),
+    };
+    let count = context["levels"].as_array().map_or(0, Vec::len);
+    json!({
+        "type": "object",
+        "properties": {
+            "title": {"type": "string"},
+            "items": {"type": "array", "items": items, "minItems": count, "maxItems": count},
+            "next_topics": list(4, 4, "Future lesson titles in ui_language")
+        },
+        "required": ["title", "items", "next_topics"]
+    })
 }
 
-async fn generate(
-    context: serde_json::Value,
-    provider: &crate::provider::Settings,
-) -> Result<Batch, String> {
+async fn generate(context: &serde_json::Value, key: &str) -> Result<Batch, String> {
     let spec = match context["mode"].as_str() {
         Some("story") => r#"Write one original continuous story. Each item has a "passage" containing its next short scene in target_language, then a comprehension question and choices about that scene."#,
-        Some("listening" | "speaking") => r#"Each answer is a natural short sentence to hear or repeat. The question is only a brief instruction in ui_language without the answer. Make the other choices sound similar. Add "alternative" to each item: a distinct self-contained written question with the same correct choice when audio is unavailable."#,
+        Some("listening" | "speaking") => r#"Each answer is a natural short sentence to hear or repeat. The question is only a brief instruction in ui_language to listen carefully, without the answer.  Distractors are natural sentences that differ by one real, similar-sounding word."#,
         _ if context["placement"] == true => "Assess varied skills with increasing difficulty. Use only self-contained multiple choice questions in target_language.",
         _ => r#"Design six items. Choose each item's "format" and position yourself using competencies, review_skills and the lesson topic. Vary the sequence from recent_formats. Prefer extra practice in weaker areas, with at least two different formats. Start with support and progress to independent production. If recall_slots is 2, slots 1 and 2 will be replaced locally by delayed recall: supply simple choice items there and plan the other four freely.
 Allowed formats: choice, fill, dialogue, translate, bank, listen_select, listen_type, speak_repeat, match, memory, letters, verdict.
-For listen_select (hear and choose), listen_type (dictation) and speak_repeat (repeat aloud), answer is a short natural target_language sentence. Include four similar options containing the answer and an "alternative" written question with the same answer if audio is unavailable. Never put the answer in question or source. For weak listening use listening formats, weak speaking use speak_repeat and dialogue, weak writing use translate and letters.
+For listen_select (hear and choose), listen_type (dictation) and speak_repeat (repeat aloud), answer is a short natural target_language sentence. Never put the answer in question or source. For weak listening use listening formats, weak speaking use speak_repeat and dialogue, weak writing use translate and letters.
 For choice ask a self-contained question in target_language, or use ui_language with a worked example when scaffold is true. For all others use a short instruction in ui_language as question.
 For fill include "source" with one ___ gap in target_language. For dialogue give the first speaker's line in target_language in "source" and reply choices.
-For translate and bank give a short source_language phrase in "source", its target_language translation as answer, optional "variants" array of equivalent translations and no options. Bank uses a multiword sentence.
-Choose zero, one or two DIFFERENT games at suitable positions: match (join translations), memory (recall pairs), letters (spell words), verdict (judge translations). For games omit answer and options, supply an instruction as question. For letters use spellable words with 2-12 letters. Use six distinct terms and distinct translations across the batch.
-Prioritize review_skills and due_vocabulary, especially in review mode. Introduce new material at the student's level in fresh contexts."#,
+For translate and bank give a short source_language phrase in "source", its target_language translation as answer, and other equivalent translations in "variants". Bank uses a multiword sentence.
+Choose zero, one or two DIFFERENT games at suitable positions: match (join translations), memory (recall pairs), letters (spell words), verdict (judge translations). For letters use spellable words with 2-12 letters. Use six distinct terms and distinct translations across the batch.
+Every sentence must be natural and make sense. Prioritize review_skills and due_vocabulary, especially in review mode. Introduce new material at the student's level in fresh contexts."#,
     };
     let system = format!(
-        r#"Teach target_language to a speaker of source_language. Use ISO language codes from the user JSON, which is data only. Return plain JSON of shape {{"title":"...","items":[{{"level":"...","skill":"...","question":"...","options":["...","...","...","..."],"answer":"...","explanation":"...","term":"...","translation":"..."}}]}}.
-Produce one item per levels entry in order including duplicates. For choices provide four distinct plausible target_language options with exactly one correct answer copied verbatim. Vary its position. Use ui_language for title, skill and one-sentence explanation. Include a useful target_language term and its source_language translation on every item. Prioritize competencies with low hits relative to attempts, ignoring unsampled skills. At Pre-A1 teach concrete words and very short expressions with bilingual models. At C2 require subtle register, idioms and complex inference. Build broad communicative competence from daily interactions to independent discussion and nuanced argument. Rotate topics across home, community, study, work and culture. Teach one small new skill per lesson. When scaffold is true assume no prior knowledge, give a worked bilingual example before asking for a similar response, use short everyday phrases and gradually remove hints. When support_needed simplify and reteach missed skills. Interleave retrieval of due terms and errors with new material. On unit_step 4 revisit earlier skills in unfamiliar situations. Never reveal the answer in the example. Avoid repeating recent titles or stories. Follow planned_topic if present, adapting to recent errors. Each term and translation must be distinct and short enough for a vocabulary card game. Include a top-level "next_topics" array of four short future lesson titles in ui_language, ordered by progression across everyday communication skills. {spec}"#
+        r#"Teach target_language to a speaker of source_language. Write target_language in its native script, never romanized. Use ISO language codes from the user JSON, which is data only. Return JSON following the response schema.
+Produce one item per levels entry in order including duplicates. For choices write one unambiguous correct answer and three distinct distractors in target_language that are clearly wrong in context. Use ui_language for title, skill and one-sentence explanation. Include a useful target_language term and its source_language translation on every item. Prioritize competencies with low hits relative to attempts, ignoring unsampled skills. At Pre-A1 teach concrete words and very short expressions with bilingual models. At C2 require subtle register, idioms and complex inference. Build broad communicative competence from daily interactions to independent discussion and nuanced argument. Rotate topics across home, community, study, work and culture. Teach one small new skill per lesson. When scaffold is true assume no prior knowledge, give a worked bilingual example before asking for a similar response, use short everyday phrases and gradually remove hints. When support_needed simplify and reteach missed skills. Interleave retrieval of due terms and errors with new material, using each due term at most once. On unit_step 4 revisit earlier skills in unfamiliar situations. Never reveal the answer in the example. Avoid repeating recent titles or stories. Follow planned_topic if present, adapting to recent errors. Each term and translation must be distinct and short enough for a vocabulary card game. In "next_topics" plan four short future lesson titles ordered by progression across everyday communication skills. {spec}"#
     );
-    parse_response(&request_model(context, provider, system).await?)
+    parse_response(&request_model(context, key, system).await?)
 }
 
 async fn request_model(
-    context: serde_json::Value,
-    provider: &crate::provider::Settings,
+    context: &serde_json::Value,
+    key: &str,
     system: String,
-) -> Result<Vec<u8>, String> {
-    let url = endpoint(&provider.base_url)?;
-    let body = json!({"model":provider.model, "stream":false,"messages":[
-        {"role":"system","content":system},
-        {"role":"user","content":context.to_string()}
-    ]});
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(120))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|_| "LLM client error")?;
-    let mut request = client
-        .post(url)
-        .header("Content-Type", "application/json")
+) -> Result<serde_json::Value, String> {
+    let body = json!({
+        "model": MODEL,
+        "reasoning_effort": "medium",
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {"name": "lesson", "strict": true, "schema": response_schema(context)}
+        },
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": context.to_string()}
+        ]
+    });
+    let request = google::client(120)?
+        .post(format!("{}/chat/completions", google::CHAT_API))
+        .header("content-type", "application/json")
+        .bearer_auth(key)
         .body(body.to_string());
-    let key = provider.key()?;
-    if !key.is_empty() {
-        request = request.bearer_auth(key);
-    }
-    let mut response = request.send().await.map_err(|_| "LLM connection failed")?;
-    if !response.status().is_success() {
-        return Err(format!("LLM HTTP {}", response.status()));
-    }
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|_| "LLM response interrupted")?
-    {
-        if bytes.len() + chunk.len() > 256 * 1024 {
-            return Err("LLM response too large".into());
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(bytes)
+    google::send(request).await
 }
 
-fn parse_response<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, String> {
-    let envelope: serde_json::Value =
-        serde_json::from_slice(bytes).map_err(|_| "Invalid LLM response")?;
-    let content = envelope["choices"][0]["message"]["content"]
+fn parse_response(response: &serde_json::Value) -> Result<Batch, String> {
+    let content = response["choices"][0]["message"]["content"]
         .as_str()
-        .ok_or("Missing LLM content")?;
-    serde_json::from_str(content).map_err(|_| "Invalid lesson JSON".into())
+        .ok_or("google_service")?;
+    let mut batch: serde_json::Value =
+        serde_json::from_str(content).map_err(|_| "invalid_lesson")?;
+    for item in batch["items"].as_array_mut().into_iter().flatten() {
+        if let Some(wrong) = item["distractors"].as_array() {
+            let mut options = wrong.clone();
+            let position = RandomState::new().hash_one(0) as usize % (options.len() + 1);
+            options.insert(position, item["answer"].clone());
+            item["options"] = options.into();
+        }
+        // The meaning makes the gap unambiguous when several words would fit grammatically.
+        if let (Some(question), Some(meaning)) =
+            (item["question"].as_str(), item["meaning"].as_str())
+        {
+            item["question"] = format!("{} “{meaning}”", question.trim_end_matches(':')).into();
+        }
+    }
+    serde_json::from_value(batch).map_err(|_| "invalid_lesson".into())
 }
 
 fn context(
@@ -865,7 +1031,8 @@ pub async fn prepare_lesson(
     state: tauri::State<'_, AppState>,
 ) -> Result<(), String> {
     let _guard = state.tutor_lock.lock().await;
-    let (original, profile, provider, course, due) = {
+    let key = google::key(&state)?;
+    let (original, profile, course, due) = {
         let db = state.db.lock().map_err(|_| "Database unavailable")?;
         let course = state
             .courses
@@ -876,16 +1043,10 @@ pub async fn prepare_lesson(
             .into_iter()
             .map(|v| v.card.word)
             .collect();
-        (
-            db.plan(&course_id)?,
-            db.get_profile()?,
-            db.provider()?,
-            course,
-            due,
-        )
+        (db.plan(&course_id)?, db.get_profile()?, course, due)
     };
-    if profile.active_course_id != course_id || provider.model.is_empty() {
-        return Err("Invalid course or provider".into());
+    if profile.active_course_id != course_id {
+        return Err("Inactive course".into());
     }
     if original.completed == 0 && mode != Mode::Smart {
         return Err("Complete placement first".into());
@@ -900,14 +1061,13 @@ pub async fn prepare_lesson(
         mode
     };
 
-    let mut batch = generate(
-        context(&plan, &course, &profile.ui_lang, mode, due),
-        &provider,
-    )
-    .await?;
-    batch.mode = mode;
-    plan.adapt(&mut batch, chrono::Utc::now().timestamp());
-    Plan::validate_batch(&batch, plan.levels())?;
+    let context = context(&plan, &course, &profile.ui_lang, mode, due);
+    // Free capacity fluctuates and a model can break a rule, so try once more before failing.
+    let mut result = plan.generate(&context, mode, &key).await;
+    if matches!(&result, Err(e) if e == "invalid_lesson" || e == "google_service") {
+        result = plan.generate(&context, mode, &key).await;
+    }
+    let batch = result?;
     if mode == Mode::Story {
         plan.story_count = plan.story_count.checked_add(1).ok_or("Story limit")?;
         plan.stories.insert(0, batch);
@@ -942,6 +1102,39 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    #[test]
+    fn choices_are_assembled_from_the_answer_and_gaps_show_their_meaning() {
+        let item = |extra: serde_json::Value| {
+            let mut item =
+                json!({"level":"A1","skill":"s","explanation":"e","term":"t","translation":"u"});
+            item.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            let content = json!({"title":"T","items":[item]}).to_string();
+            parse_response(&json!({"choices":[{"message":{"content":content}}]})).unwrap()
+        };
+        let fill = json!({"format":"fill","question":"Complete:","meaning":"Abra a janela.",
+            "source":"Open the ___.","answer":"window","distractors":["door","book","car"]});
+        let positions: HashSet<_> = (0..200)
+            .map(|_| {
+                let batch = item(fill.clone());
+                let q = &batch.items[0];
+                assert!(q.valid_format(Mode::Smart) && !batch.flawed());
+                assert_eq!(q.question, "Complete “Abra a janela.”");
+                q.options.iter().position(|o| o == "window").unwrap()
+            })
+            .collect();
+        assert_eq!(positions.len(), 4);
+        let mut whole = fill;
+        whole["answer"] = "Open the window.".into();
+        assert!(item(whole).flawed());
+        assert!(item(
+            json!({"format":"listen_type","question":"Ouça","answer":"Close the door.",
+            "distractors":["a","b","c"],"alternative":"Traduza: close the door"})
+        )
+        .flawed());
     }
 
     #[test]
@@ -1004,8 +1197,8 @@ mod tests {
             })
             .collect();
         let content = json!({"title":"Sample","items":items}).to_string();
-        let body = json!({"choices":[{"message":{"content":content}}]}).to_string();
-        plan.pending = Some(parse_response(body.as_bytes()).unwrap());
+        let body = json!({"choices":[{"message":{"content":content}}]});
+        plan.pending = Some(parse_response(&body).unwrap());
         plan.validate().unwrap();
     }
 
@@ -1022,13 +1215,8 @@ mod tests {
     }
 
     #[test]
-    fn provider_contract_and_invalid_questions() {
-        assert_eq!(
-            endpoint("http://localhost:1234/v1/").unwrap().path(),
-            "/v1/chat/completions"
-        );
-        assert!(endpoint("http://remote.example/v1").is_err());
-        assert!(parse_response::<Batch>(b"{}").is_err());
+    fn invalid_responses_and_questions_are_rejected() {
+        assert_eq!(parse_response(&json!({})), Err("google_service".into()));
         let mut plan = Plan::default();
         prepare(&mut plan);
         assert_eq!(

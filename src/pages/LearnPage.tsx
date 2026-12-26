@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { TutorPage } from "./TutorPage";
 import { speakText, stopSpeaking } from "../lib/audio";
 import { sfx } from "../lib/sfx";
+import { googleErrorMessage } from "../lib/googleErrors";
 import { api } from "../lib/tauri";
 import { getTranslations } from "../lib/i18n";
 import type { Lesson, Unit } from "../lib/types";
@@ -398,7 +399,7 @@ export const LearnPage: React.FC = () => {
       setSelectedLesson(null);
       if (!state.activeLesson) startLesson(prepared);
     } catch (e) {
-      setGenerationError(String(e));
+      setGenerationError(googleErrorMessage(e, isPt));
     } finally {
       setGenerating(false);
     }
@@ -1424,7 +1425,7 @@ export const LearnPage: React.FC = () => {
                 <span>
                   {generating ? (isPt ? "Preparando lição…" : "Preparing lesson…")
                     : !selectedLesson.completedCount && !boot.tutor.lesson && !boot.tutor.configured
-                    ? (isPt ? "Configurar provedor" : "Configure provider")
+                    ? (isPt ? "Adicionar chave" : "Add key")
                     : selectedLesson.completedCount > 0
                     ? `${t.learn.practiceAgain} (+${selectedLesson.lesson.xp_reward} XP)`
                     : `${t.learn.start} (+${selectedLesson.lesson.xp_reward} XP)`}

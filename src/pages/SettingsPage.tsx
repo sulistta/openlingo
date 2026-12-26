@@ -1,4 +1,4 @@
-import { ProviderSettings } from "../components/ProviderSettings";
+import { GoogleKeySettings } from "../components/GoogleKeySettings";
 import { BackupRestoreButton } from "../components/BackupRestoreButton";
 import React, { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
@@ -130,7 +130,7 @@ export const SettingsPage: React.FC = () => {
         }
       />
 
-      <section className="card-surface p-5"><ProviderSettings /></section>
+      <section className="card-surface p-5"><GoogleKeySettings /></section>
 
       {/* Profile & Preferences Card */}
       <div className="card-surface p-5 flex flex-col">

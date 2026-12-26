@@ -21,15 +21,8 @@ export function isTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
-interface ProviderInput {
-  base_url: string;
-  model: string;
-  api_key: string | null;
-}
-
 export const api = {
-  saveProvider: (input: ProviderInput) => invoke<void>("save_provider", { input }),
-  providerModels: (input: ProviderInput) => invoke<string[]>("provider_models", { input }),
+  saveGoogleKey: (key: string) => invoke<void>("save_google_key", { key }),
   startBeginner: (courseId: string) => invoke<void>("start_beginner", { courseId }),
   prepareLesson: (courseId: string, mode: NonNullable<BootstrapState["tutor"]["mode"]> | "story") =>
     invoke<void>("prepare_lesson", { courseId, mode }),
@@ -136,7 +129,6 @@ export const api = {
     expectedText: string;
     acceptedAnswers?: string[];
     lang: string;
-    modelId?: string;
   }) => invoke<PronunciationEvalResponse>("evaluate_pronunciation", params),
 
   startNativeRecording: () => invoke<void>("start_native_recording"),

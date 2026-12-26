@@ -78,7 +78,7 @@ const pt = {
     tapToSpeak: "Toque para gravar sua voz",
     recording: "Ouvindo... Toque para finalizar",
     stopRecording: "Parar gravação",
-    evaluating: "Analisando pronúncia localmente...",
+    evaluating: "Analisando sua fala...",
     retryMic: "Tentar novamente",
     correctTitle: "Incrível!",
     almostTitle: "Atenção ao detalhe:",
@@ -155,7 +155,6 @@ const pt = {
     tabPlayground: "Estúdio TTS",
     tabMic: "Lab de Pronúncia",
     ttsSection: "Modelos de Voz (TTS)",
-    asrSection: "Modelos de Escuta & Pronúncia (STT/ASR)",
     recommended: "Recomendado",
     installed: "Instalado",
     active: "Ativo",
@@ -173,8 +172,6 @@ const pt = {
     clearCache: "Limpar Cache",
     noTtsInstalled:
       "Nenhum modelo TTS neural instalado ainda. Baixe o Supertonic 3 (123 MB) na aba Modelos para voz humana ultra-rápida!",
-    noAsrInstalled:
-      "Nenhum modelo ASR instalado ainda. Baixe o Whisper Tiny (111 MB) na aba Modelos para avaliar sua pronúncia offline.",
   },
   league: {
     title: "Ligas & Missões Locais",
@@ -310,7 +307,7 @@ const en: typeof pt = {
     tapToSpeak: "Tap to record your voice",
     recording: "Listening... Tap to stop",
     stopRecording: "Stop recording",
-    evaluating: "Scoring pronunciation locally...",
+    evaluating: "Analyzing your speech...",
     retryMic: "Try again",
     correctTitle: "Awesome!",
     almostTitle: "Watch this detail:",
@@ -387,7 +384,6 @@ const en: typeof pt = {
     tabPlayground: "TTS Playground",
     tabMic: "Pronunciation Lab",
     ttsSection: "Text-to-Speech Voices (TTS)",
-    asrSection: "Speech Recognition & Pronunciation (STT/ASR)",
     recommended: "Recommended",
     installed: "Installed",
     active: "Active",
@@ -405,8 +401,6 @@ const en: typeof pt = {
     clearCache: "Clear Cache",
     noTtsInstalled:
       "No neural TTS model installed yet. Download Supertonic 3 (123 MB) in Model Manager for natural voices!",
-    noAsrInstalled:
-      "No ASR model installed yet. Download Whisper Tiny (111 MB) in Model Manager for offline pronunciation scoring.",
   },
   league: {
     title: "Local Leagues & Quests",
