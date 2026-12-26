@@ -8,13 +8,11 @@ import React, {
 } from "react";
 import { createPortal } from "react-dom";
 import { speakText } from "../lib/audio";
-import { sfx } from "../lib/sfx";
 import {
   tokenizeForHints,
   type CourseGlossary,
   type WordToken,
 } from "../lib/wordGlossary";
-import { VolumeIcon } from "./icons";
 
 export interface InteractiveTextProps {
   text: string;
@@ -131,18 +129,8 @@ export const InteractiveText: React.FC<InteractiveTextProps> = ({
 }) => {
   const [active, setActive] = useState<ActiveWordState | null>(null);
   const [coords, setCoords] = useState<PopoverCoords | null>(null);
-  const [isSpeaking, setIsSpeaking] = useState(false);
 
   const popoverRef = useRef<HTMLDivElement | null>(null);
-  const speakSeqRef = useRef(0);
-  const mountedRef = useRef(true);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
 
   const blockedKey = blockedAnswers?.join("\u0001") ?? "";
 
@@ -158,7 +146,6 @@ export const InteractiveText: React.FC<InteractiveTextProps> = ({
   useEffect(() => {
     setActive(null);
     setCoords(null);
-    setIsSpeaking(false);
   }, [text, lang, blockedKey]);
 
   useLayoutEffect(() => {
@@ -177,7 +164,6 @@ export const InteractiveText: React.FC<InteractiveTextProps> = ({
 
     const dismiss = () => {
       setActive(null);
-      setIsSpeaking(false);
     };
 
     const onPointerDown = (e: PointerEvent) => {
@@ -227,36 +213,15 @@ export const InteractiveText: React.FC<InteractiveTextProps> = ({
   const handleWordClick = useCallback(
     (e: React.MouseEvent<HTMLButtonElement>, token: WordToken) => {
       e.stopPropagation();
-      sfx.tap();
-      if (active?.token.id === token.id) {
-        setActive(null);
-        setIsSpeaking(false);
-        return;
-      }
+      // Every tap says the word, so tapping it again repeats the audio.
+      onSpeakStart?.();
+      void speakText(token.speakableText, lang, { voiceId: voiceId ?? undefined });
+      if (active?.token.id === token.id) return;
       const el = e.currentTarget;
       el.dispatchEvent(new Event("openlingo:hint-open", { bubbles: true }));
       const rect = el.getBoundingClientRect();
-      setIsSpeaking(false);
       setCoords(computePopoverCoords(rect, FALLBACK_POPOVER_WIDTH));
       setActive({ token, triggerEl: el, rect });
-    },
-    [active]
-  );
-
-  const handleSpeak = useCallback(
-    (e: React.MouseEvent<HTMLButtonElement>) => {
-      e.stopPropagation();
-      if (!active) return;
-      const seq = ++speakSeqRef.current;
-      onSpeakStart?.();
-      setIsSpeaking(true);
-      void speakText(active.token.speakableText, lang, {
-        voiceId: voiceId ?? undefined,
-      }).finally(() => {
-        if (mountedRef.current && speakSeqRef.current === seq) {
-          setIsSpeaking(false);
-        }
-      });
     },
     [active, lang, onSpeakStart, voiceId]
   );
@@ -331,7 +296,7 @@ export const InteractiveText: React.FC<InteractiveTextProps> = ({
             }}
             className="z-[80] bg-[var(--surface)] border-2 border-[var(--border-strong)] rounded-2xl shadow-[0_12px_28px_rgba(15,23,42,0.18)] dark:shadow-[0_14px_32px_rgba(0,0,0,0.5)] px-3.5 py-2.5 max-w-[min(270px,calc(100vw-24px))] max-h-[calc(100vh-24px)] w-max text-left"
           >
-            {/* Header Row: Word + Phonetic + Audio Button */}
+            {/* Header Row: Word + Phonetic */}
             <div className="flex items-center gap-2">
               <span className="font-display font-bold text-sm text-[var(--teal-ink)] leading-snug break-words">
                 {active.token.display}
@@ -341,16 +306,6 @@ export const InteractiveText: React.FC<InteractiveTextProps> = ({
                   {activeGloss.phonetic}
                 </span>
               )}
-              <button
-                type="button"
-                data-lesson-aux="true"
-                data-enter-ignore="true"
-                onClick={handleSpeak}
-                aria-label={isPt ? "Ouvir pronúncia" : "Play pronunciation"}
-                className="ml-auto shrink-0 w-7 h-7 rounded-lg bg-[var(--teal-soft)] border border-[var(--teal)]/25 text-[var(--teal-ink)] hover:brightness-95 active:translate-y-[1px] flex items-center justify-center transition cursor-pointer"
-              >
-                <VolumeIcon size={15} animated={isSpeaking} />
-              </button>
             </div>
 
             {/* Bold Translation Line */}

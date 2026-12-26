@@ -12,7 +12,10 @@ import { TutorPage } from "../src/pages/TutorPage";
 import { useAppStore } from "../src/store/useAppStore";
 import { api } from "../src/lib/tauri";
 import { LessonRunner } from "../src/components/LessonRunner";
-import type { BootstrapState, CompleteLessonResult, Lesson } from "../src/lib/types";
+import { InteractiveText } from "../src/components/InteractiveText";
+import { buildCourseGlossary } from "../src/lib/wordGlossary";
+import * as audio from "../src/lib/audio";
+import type { BootstrapState, CompleteLessonResult, Course, Lesson } from "../src/lib/types";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const initial = useAppStore.getState();
@@ -248,3 +251,26 @@ it("adapts the placement test, accepts not knowing and resumes at the saved ques
     host.remove();
   }
 }, 30000);
+
+it("speaks a word as soon as it is tapped, without an audio button", async () => {
+  const speak = vi.spyOn(audio, "speakText").mockResolvedValue(undefined as never);
+  const glossary = buildCourseGlossary({ units: [{ guidebook: { key_phrases: [] }, lessons: [{ exercises: [],
+    vocab_items: [{ word: "window", translation: "janela", phonetic: "", example_sentence: "", example_translation: "" }] }] }] } as unknown as Course);
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  try {
+    act(() => root.render(<InteractiveText text="window" lang="en" glossary={glossary} isPt />));
+    const word = host.querySelector("button")!;
+    act(() => word.click());
+    expect(speak).toHaveBeenLastCalledWith("window", "en", { voiceId: undefined });
+    const popover = document.querySelector('[role="dialog"]')!;
+    expect(popover.textContent).toContain("janela");
+    expect(popover.querySelector("button")).toBeNull();
+    act(() => word.click());
+    expect(speak).toHaveBeenCalledTimes(2);
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});
