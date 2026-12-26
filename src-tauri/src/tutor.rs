@@ -1054,12 +1054,25 @@ async fn request_model(
     google::send(request).await
 }
 
+/// Turns HTML entities the model sometimes writes, such as "&agrave;", into plain characters.
+fn decode_entities(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::String(text) => {
+            *text = html_escape::decode_html_entities(text).into_owned();
+        }
+        serde_json::Value::Array(values) => values.iter_mut().for_each(decode_entities),
+        serde_json::Value::Object(fields) => fields.values_mut().for_each(decode_entities),
+        _ => (),
+    }
+}
+
 fn parse_response(response: &serde_json::Value) -> Result<Batch, String> {
     let content = response["choices"][0]["message"]["content"]
         .as_str()
         .ok_or("google_service")?;
     let mut batch: serde_json::Value =
         serde_json::from_str(content).map_err(|_| "invalid_lesson")?;
+    decode_entities(&mut batch);
     for item in batch["items"].as_array_mut().into_iter().flatten() {
         if let Some(wrong) = item["distractors"].as_array() {
             let mut options = wrong.clone();
@@ -1259,6 +1272,21 @@ mod tests {
             "distractors":["a","b","c"],"alternative":"Traduza: close the door"})
         )
         .flawed());
+    }
+
+    #[test]
+    fn html_entities_become_plain_text() {
+        let content = json!({"title":"Dire&ccedil;&otilde;es","items":[{
+            "level":"A1","skill":"s","question":"q","explanation":"e","term":"turn left",
+            "translation":"virar &agrave; esquerda","answer":"It&#39;s \"left\"","distractors":["R&D","b","c"]
+        }]})
+        .to_string();
+        let batch = parse_response(&json!({"choices":[{"message":{"content":content}}]})).unwrap();
+        assert_eq!(batch.title, "Direções");
+        let item = &batch.items[0];
+        assert_eq!(item.translation, "virar à esquerda");
+        assert_eq!(item.answer, "It's \"left\"");
+        assert!(item.options.contains(&item.answer) && item.options.contains(&"R&D".into()));
     }
 
     #[test]
