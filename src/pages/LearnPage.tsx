@@ -970,16 +970,6 @@ export const LearnPage: React.FC = () => {
                                 strokeOpacity={0.38}
                                 strokeWidth={3.5}
                               />
-                              <circle
-                                cx={54}
-                                cy={54}
-                                r={50}
-                                stroke={unitTheme.bg}
-                                strokeWidth={3.5}
-                                strokeLinecap="round"
-                                strokeDasharray="220 95"
-                                transform="rotate(-90 54 54)"
-                              />
                             </svg>
                           )}
 
